@@ -27,6 +27,16 @@ Environment configuration:
   `/opt/apda-forum-deploy/server.py` command. It cannot open an interactive shell,
   forward ports, run arbitrary commands, or upload arbitrary server paths.
 
+## Post-quantum key exchange
+
+Deployments prefer the ML-KEM/X25519 hybrid when the runner supports it and
+the sntrup761/X25519 hybrid on earlier OpenSSH runners. The workflow records
+the negotiated algorithm in its job summary. After verifying a staging
+deployment, set the GitHub variable APDA_FORUM_REQUIRE_PQ_SSH to true to require
+a hybrid exchange. Remove the variable to restore classical compatibility.
+Check browser-facing HTTPS separately using the
+[APDA verification procedure](https://github.com/APDA-Tech-Committee/.github/blob/main/security/post-quantum-migration.md).
+
 ## Server setup and trust boundary
 
 Run the reviewed `scripts/deploy/install-server [CI_PUBLIC_KEY_FILE]` as root. It installs `scripts/deploy/{server.py,wp-state.php,staging-mu.php}` into
