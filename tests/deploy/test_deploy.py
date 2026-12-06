@@ -40,6 +40,13 @@ class ArchiveTests(unittest.TestCase):
     def test_valid_release(self):
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(server.extract_plugin(self.archive(self.valid_files()), Path(folder)), 65)
+        schema66 = [
+            ('asgaros-forum/asgaros-forum.php', 'Update URI: https://github.com/MIT-Tab/apda-forum'),
+            ('asgaros-forum/includes/forum-database.php', 'private $db_version = 66;'),
+            ('asgaros-forum/includes/forum-reactions.php', '<?php'),
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(server.extract_plugin(self.archive(schema66), Path(folder)), 66)
 
     def test_unsafe_paths_and_non_runtime_files(self):
         for name in ('../wp-config.php', '/etc/passwd', 'asgaros-forum/../wp-config.php',
@@ -68,8 +75,32 @@ class PreservationTests(unittest.TestCase):
         before['schema'] = 64
         before['reaction_key'] = ['post_id', 'user_id']
         server.compare_history(before, after, 65)
+        before65, after66 = self.state(), self.state()
+        after66['schema'] = 66
+        server.compare_history(before65, after66, 66)
         after['tables']['wp_forum_posts']['rows'] -= 1
         with self.assertRaises(RuntimeError): server.compare_history(before, after, 65)
+
+    def test_snapshot_accepts_approved_schemas_and_passes_expected_schema(self):
+        deploy = server.Deployment.__new__(server.Deployment)
+        deploy.config = {'approved_schema': 66}
+        seen_envs = []
+        for candidate_schema in (64, 65, 66):
+            state = self.state()
+            state['schema'] = candidate_schema
+            def fake_wp(site, *args, stdout=None, action=None, expected_schema=None):
+                seen_envs.append((action, expected_schema))
+                stdout.write(('APDA_STATE:' + json.dumps(state) + '\n').encode())
+            deploy.wp = fake_wp
+            result = deploy.snapshot(Path('/live/wordpress'), 'migrate' if candidate_schema == 66 else 'snapshot')
+            self.assertEqual(result['schema'], candidate_schema)
+        self.assertIn(('migrate', 66), seen_envs)
+        self.assertIn(('snapshot', None), seen_envs)
+        bad = self.state()
+        bad['schema'] = 67
+        deploy.wp = lambda site, *args, stdout=None, action=None, expected_schema=None: stdout.write(('APDA_STATE:' + json.dumps(bad) + '\n').encode())
+        with self.assertRaises(RuntimeError):
+            deploy.snapshot(Path('/live/wordpress'))
 
     def test_expected_schema_and_prefix(self):
         for field, value in [('schema', 64), ('prefix', 'other_'), ('multisite', True), ('reaction_key', ['post_id', 'user_id'])]:
