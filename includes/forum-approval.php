@@ -54,6 +54,7 @@ class AsgarosForumApproval {
 
             // Update the cache.
             $this->is_topic_approved_cache[$topic_id] = true;
+            $this->asgarosforum->clear_content_caches();
 
             // Get first post inside the topic.
             $first_post = $this->asgarosforum->content->get_first_post($topic_id);

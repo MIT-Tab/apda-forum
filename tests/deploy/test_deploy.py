@@ -276,3 +276,18 @@ class BackupEncodingTests(unittest.TestCase):
         deploy.run = Mock()
         deploy.wp(Path('/live/wordpress'), 'db', 'import', '-')
         self.assertIn('--default-character-set=utf8mb4', deploy.run.call_args.args[0])
+
+
+class FastBootAssetTests(unittest.TestCase):
+    def test_option_b_server_tuning_artifacts_exist_and_have_valid_shell_syntax(self):
+        import subprocess
+        fast_boot = ROOT / 'scripts/deploy/forum-fast-boot.php'
+        apache_conf = ROOT / 'scripts/deploy/apda-forum-apache.conf'
+        tune_script = ROOT / 'scripts/deploy/tune-server'
+        self.assertTrue(fast_boot.is_file())
+        self.assertTrue(apache_conf.is_file())
+        self.assertTrue(tune_script.is_file())
+        self.assertIn('option_active_plugins', fast_boot.read_text())
+        self.assertIn('immutable', apache_conf.read_text())
+        res = subprocess.run(['bash', '-n', str(tune_script)], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)

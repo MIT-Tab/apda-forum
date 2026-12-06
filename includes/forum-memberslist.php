@@ -127,33 +127,108 @@ class AsgarosForumMembersList {
         }
 
         $where_sql           = implode(' AND ', $where);
-        $this->members_total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users} AS u WHERE {$where_sql};");
+        $per_page            = max(1, (int) $this->asgarosforum->options['members_per_page']);
+        $page_index          = max(0, (int) $this->asgarosforum->current_page);
+        $start               = $page_index * $per_page;
+        $is_default_all      = ($this->filter_type === 'role' && $this->filter_name === 'all' && !$this->asgarosforum->options['memberslist_filter_siteadmins']);
+        $cache_page          = ($is_default_all && $page_index < 5);
+
+        if ($cache_page) {
+            $cached_page = AsgarosForumCache::get(array('content', 'users'), 'members_p'.$page_index.'_n'.$per_page, $page_found);
+            if ($page_found && is_array($cached_page) && array_key_exists('total', $cached_page) && array_key_exists('rows', $cached_page)) {
+                $this->members_total = (int) $cached_page['total'];
+                $this->memberslist   = $cached_page['rows'];
+                $this->members_paged = true;
+                return;
+            }
+        }
+
+        if ($is_default_all) {
+            $cached_total = AsgarosForumCache::get('users', 'members_total_all', $total_found);
+            if ($total_found && is_numeric($cached_total)) {
+                $this->members_total = (int) $cached_total;
+            } else {
+                $this->members_total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users} AS u WHERE {$where_sql};");
+                AsgarosForumCache::set('users', 'members_total_all', $this->members_total, 600);
+            }
+        } else {
+            $this->members_total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users} AS u WHERE {$where_sql};");
+        }
         $this->members_paged = true;
 
         if ($this->members_total === 0) {
             $this->memberslist = array();
+            if ($cache_page) {
+                AsgarosForumCache::set(array('content', 'users'), 'members_p'.$page_index.'_n'.$per_page, array('total' => 0, 'rows' => array()), 300);
+            }
             return;
         }
 
-        $per_page = max(1, (int) $this->asgarosforum->options['members_per_page']);
-        $start    = $this->asgarosforum->current_page * $per_page;
-
-        $this->memberslist = $wpdb->get_results(
+        // Two-phase query: active posters always sort strictly ahead of zero-post users.
+        // Querying INNER JOIN posters first skips sorting tens of thousands of zero-post accounts on hot pages.
+        $active_rows = $wpdb->get_results(
             $wpdb->prepare(
-                "SELECT u.ID, u.display_name, u.user_nicename, COALESCE(pc.counter, 0) AS forum_posts
+                "SELECT u.ID, u.display_name, u.user_nicename, pc.counter AS forum_posts
                  FROM {$wpdb->users} AS u
-                 LEFT JOIN (
+                 INNER JOIN (
                      SELECT author_id, COUNT(id) AS counter
                      FROM {$this->asgarosforum->tables->posts}
                      GROUP BY author_id
                  ) AS pc ON pc.author_id = u.ID
                  WHERE {$where_sql}
-                 ORDER BY COALESCE(pc.counter, 0) DESC, LOWER(u.display_name) ASC
+                 ORDER BY pc.counter DESC, LOWER(u.display_name) ASC
                  LIMIT %d, %d;",
                 $start,
                 $per_page
             )
         );
+        if (!is_array($active_rows)) {
+            $active_rows = array();
+        }
+
+        $remaining = $per_page - count($active_rows);
+        if ($remaining > 0) {
+            $active_total = (int) $wpdb->get_var(
+                "SELECT COUNT(*)
+                 FROM {$wpdb->users} AS u
+                 INNER JOIN (
+                     SELECT DISTINCT author_id
+                     FROM {$this->asgarosforum->tables->posts}
+                 ) AS pc ON pc.author_id = u.ID
+                 WHERE {$where_sql};"
+            );
+            $zero_offset = max(0, $start - $active_total);
+            $zero_rows   = $wpdb->get_results(
+                $wpdb->prepare(
+                    "SELECT u.ID, u.display_name, u.user_nicename, 0 AS forum_posts
+                     FROM {$wpdb->users} AS u
+                     WHERE {$where_sql}
+                       AND NOT EXISTS (
+                           SELECT 1
+                           FROM {$this->asgarosforum->tables->posts} AS p0
+                           WHERE p0.author_id = u.ID
+                       )
+                     ORDER BY LOWER(u.display_name) ASC
+                     LIMIT %d, %d;",
+                    $zero_offset,
+                    $remaining
+                )
+            );
+            if (!empty($zero_rows)) {
+                $active_rows = array_merge($active_rows, $zero_rows);
+            }
+        }
+
+        $this->memberslist = $active_rows;
+
+        if ($cache_page) {
+            AsgarosForumCache::set(
+                array('content', 'users'),
+                'members_p'.$page_index.'_n'.$per_page,
+                array('total' => $this->members_total, 'rows' => $this->memberslist),
+                300
+            );
+        }
     }
 
     public function show_memberslist_link() {

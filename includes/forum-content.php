@@ -353,6 +353,7 @@ class AsgarosForumContent {
                 if ($this->asgarosforum->is_first_post($this->asgarosforum->current_post) && !empty($edit_post['subject'])) {
                     $this->asgarosforum->db->update($this->asgarosforum->tables->topics, array('name' => $edit_post['subject']), array('id' => $this->asgarosforum->current_topic), array('%s'), array('%d'));
                 }
+                $this->asgarosforum->clear_content_caches();
 
                 // Create link (new topic's opening post is always on page 1).
                 $link = html_entity_decode($this->asgarosforum->rewrite->get_post_link($this->asgarosforum->current_post, $this->asgarosforum->current_topic, 1));
@@ -415,6 +416,7 @@ class AsgarosForumContent {
         // Return the ID of the inserted forum.
         $forum_id = $this->asgarosforum->db->insert_id;
         $this->asgarosforum->clear_forums_cache();
+        $this->asgarosforum->clear_content_caches();
         return $forum_id;
     }
 
@@ -487,6 +489,7 @@ class AsgarosForumContent {
         $post_id = $this->asgarosforum->db->insert_id;
         unset($this->asgarosforum->cache['get_lastpost_in_topic'][$topic_id]);
         $this->asgarosforum->clear_user_post_count_cache($author_id);
+        $this->asgarosforum->clear_content_caches();
         return $post_id;
     }
 
