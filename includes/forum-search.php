@@ -21,7 +21,11 @@ class AsgarosForumSearch {
     public function __construct($asgarosForumObject) {
         $this->asgarosforum = $asgarosForumObject;
 
-        add_action('init', array($this, 'initialize'));
+        if (did_action('init')) {
+            $this->initialize();
+        } else {
+            add_action('init', array($this, 'initialize'));
+        }
         add_action('asgarosforum_breadcrumbs_search', array($this, 'add_breadcrumbs'));
     }
 
@@ -172,6 +176,31 @@ class AsgarosForumSearch {
         $count = $results['count'];
         $pagination = $this->asgarosforum->pagination->renderPagination('search', false, $count);
         echo '<p class="forum-search-count">'.sprintf(esc_html(_n('%s matching post', '%s matching posts', $count, 'asgaros-forum')), esc_html(number_format_i18n($count))).'</p>';
+
+        // Batch-prime slugs, post positions, and authors for all search results before rendering.
+        if (!empty($results['posts'])) {
+            $topic_slugs   = array();
+            $author_ids    = array();
+            $post_to_topic = array();
+            foreach ($results['posts'] as $rp) {
+                $tid = (int) $rp->topic_id;
+                if (!empty($rp->topic_slug)) {
+                    $topic_slugs[$tid] = $rp->topic_slug;
+                }
+                if (!empty($rp->author_id)) {
+                    $author_ids[(int) $rp->author_id] = (int) $rp->author_id;
+                }
+                $post_to_topic[(int) $rp->id] = $tid;
+            }
+            if (!empty($topic_slugs)) {
+                $this->asgarosforum->rewrite->prime_slug_cache('topic', $topic_slugs);
+            }
+            if (!empty($author_ids)) {
+                $this->asgarosforum->prime_plain_usernames(array_values($author_ids));
+            }
+            $this->asgarosforum->rewrite->prime_post_positions($post_to_topic);
+        }
+
         echo '<div class="forum-search-results">';
         foreach ($results['posts'] as $post) {
             $link = $this->asgarosforum->rewrite->get_post_link((int) $post->id, (int) $post->topic_id);
@@ -217,18 +246,50 @@ class AsgarosForumSearch {
             return array();
         }
 
-        $db = $this->asgarosforum->db;
-        $table = $this->asgarosforum->tables->forums;
-        $category_ids = implode(',', array_map('intval', wp_list_pluck($categories, 'term_id')));
-        $query = "SELECT f.id, f.name, f.parent_forum, parent.name AS parent_name FROM {$table} AS f
-            LEFT JOIN {$table} AS parent ON parent.id = f.parent_forum AND parent.parent_id IN ($category_ids)
-            WHERE f.parent_id IN ($category_ids)";
-        $shortcode_forum = $this->asgarosforum->shortcode->search_forum_id;
-        if ($shortcode_forum) {
-            $query .= $db->prepare(' AND (f.id = %d OR f.parent_forum = %d)', $shortcode_forum, $shortcode_forum);
+        $allowed_cats = array_flip(array_map('intval', wp_list_pluck($categories, 'term_id')));
+        $all_forums   = $this->asgarosforum->get_all_forums_cached();
+        $by_id        = array();
+        foreach ($all_forums as $f) {
+            $by_id[(int) $f->id] = $f;
         }
 
-        return $db->get_results($query." ORDER BY f.parent_id, COALESCE(parent.sort, f.sort), COALESCE(parent.id, f.id), f.parent_forum, f.sort, f.id");
+        $shortcode_forum = (int) $this->asgarosforum->shortcode->search_forum_id;
+        $list            = array();
+        foreach ($all_forums as $f) {
+            $cat_id = (int) $f->parent_id;
+            if (!isset($allowed_cats[$cat_id])) {
+                continue;
+            }
+            $fid = (int) $f->id;
+            $pf  = (int) $f->parent_forum;
+            if ($shortcode_forum && $fid !== $shortcode_forum && $pf !== $shortcode_forum) {
+                continue;
+            }
+            $parent           = ($pf && isset($by_id[$pf]) && isset($allowed_cats[(int) $by_id[$pf]->parent_id])) ? $by_id[$pf] : null;
+            $item             = new stdClass();
+            $item->id         = $f->id;
+            $item->name       = $f->name;
+            $item->parent_forum = $f->parent_forum;
+            $item->parent_name  = $parent ? $parent->name : null;
+            $item->_sort_cat    = $cat_id;
+            $item->_sort_psort  = $parent ? (int) $parent->sort : (int) $f->sort;
+            $item->_sort_pid    = $parent ? (int) $parent->id : $fid;
+            $item->_sort_pf     = $pf;
+            $item->_sort_sort   = (int) $f->sort;
+            $item->_sort_id     = $fid;
+            $list[]             = $item;
+        }
+
+        usort($list, function ($a, $b) {
+            foreach (array('_sort_cat', '_sort_psort', '_sort_pid', '_sort_pf', '_sort_sort', '_sort_id') as $k) {
+                if ($a->$k !== $b->$k) {
+                    return $a->$k <=> $b->$k;
+                }
+            }
+            return 0;
+        });
+
+        return $list;
     }
 
     private function keyword_words($keywords) {
@@ -296,7 +357,13 @@ class AsgarosForumSearch {
             $where[] = $db->prepare("(f.forum_status <> 'private' OR (%d > 0 AND t.author_id = %d))", $user_id, $user_id);
         }
         if ($filters['search_author'] !== '') {
-            $where[] = $db->prepare("EXISTS (SELECT 1 FROM {$db->users} AS u WHERE u.ID = p.author_id AND u.display_name = %s)", $filters['search_author']);
+            // Pre-resolve display_name to author IDs once so forum_posts can use KEY author_id.
+            $author_ids = $db->get_col($db->prepare("SELECT ID FROM {$db->users} WHERE display_name = %s", $filters['search_author']));
+            if (empty($author_ids)) {
+                return $empty;
+            }
+            $author_ids_sql = implode(',', array_map('intval', $author_ids));
+            $where[] = "p.author_id IN ({$author_ids_sql})";
         }
         if ($filters['search_from'] !== '') {
             $where[] = $db->prepare('p.date >= %s', $filters['search_from'].' 00:00:00');
@@ -310,9 +377,10 @@ class AsgarosForumSearch {
         }
 
         $titles_only = $filters['search_in'] === 'titles';
-        $first_post = "(SELECT MIN(id) FROM {$tables->posts} WHERE parent_id = t.id)";
+        $first_post  = "(SELECT MIN(id) FROM {$tables->posts} WHERE parent_id = t.id)";
+        $is_first_post = "NOT EXISTS (SELECT 1 FROM {$tables->posts} AS p_prev WHERE p_prev.parent_id = p.parent_id AND p_prev.id < p.id)";
         if ($titles_only) {
-            $where[] = "p.id = $first_post";
+            $where[] = $is_first_post;
         }
 
         $keyword_join = '';
@@ -324,11 +392,16 @@ class AsgarosForumSearch {
             $title_match = $this->keyword_condition('t.name', $words);
             if ($titles_only) {
                 $where[] = $title_match;
+            } else if (defined('DB_ENGINE') && DB_ENGINE === 'sqlite') {
+                // SQLite has no FULLTEXT index; avoid a derived UNION join that prevents author/date index use.
+                $text_match = $this->keyword_condition('p.text', $words);
+                $where[]    = "({$text_match} OR ({$title_match} AND {$is_first_post}))";
             } else {
                 $text_match = $this->keyword_condition('text', $words);
                 // Keep the two FULLTEXT lookups separate so each can use its own index.
+                $author_sub = isset($author_ids_sql) ? " AND author_id IN ({$author_ids_sql})" : '';
                 $keyword_join = "JOIN (
-                    SELECT id FROM {$tables->posts} WHERE {$text_match}
+                    SELECT id FROM {$tables->posts} WHERE {$text_match}{$author_sub}
                     UNION
                     SELECT $first_post AS id FROM {$tables->topics} AS t WHERE {$title_match}
                 ) AS matches ON matches.id = p.id";
@@ -354,16 +427,34 @@ class AsgarosForumSearch {
             JOIN {$tables->forums} AS f ON f.id = t.parent_id
             $keyword_join
             WHERE ".implode(' AND ', $where);
+
+        $direction = $filters['search_sort'] === 'oldest' ? 'ASC' : 'DESC';
+        $page_size = max(1, (int) $this->asgarosforum->options['topics_per_page']);
+        $offset    = $this->asgarosforum->current_page * $page_size;
+
+        // On page 0, fetch page_size + 1 rows first so single-page results avoid running a duplicate COUNT(*) scan.
+        if ($offset === 0) {
+            $limit = $db->prepare('LIMIT %d', $page_size + 1);
+            $posts = $db->get_results("SELECT p.id, p.author_id, p.date, p.text, t.id AS topic_id, t.name AS topic_name, t.slug AS topic_slug, f.name AS forum_name
+                $query ORDER BY p.date $direction, p.id $direction $limit");
+            if (empty($posts)) {
+                return $empty;
+            }
+            if (count($posts) <= $page_size) {
+                return array('count' => count($posts), 'posts' => $posts);
+            }
+            $posts = array_slice($posts, 0, $page_size);
+            $count = (int) $db->get_var("SELECT COUNT(*) $query");
+            return array('count' => $count, 'posts' => $posts);
+        }
+
         $count = (int) $db->get_var("SELECT COUNT(*) $query");
         if (!$count) {
             return $empty;
         }
 
-        $direction = $filters['search_sort'] === 'oldest' ? 'ASC' : 'DESC';
-        $page_size = (int) $this->asgarosforum->options['topics_per_page'];
-        $offset = $this->asgarosforum->current_page * $page_size;
         $limit = $db->prepare('LIMIT %d OFFSET %d', $page_size, $offset);
-        $posts = $db->get_results("SELECT p.id, p.author_id, p.date, p.text, t.id AS topic_id, t.name AS topic_name, f.name AS forum_name
+        $posts = $db->get_results("SELECT p.id, p.author_id, p.date, p.text, t.id AS topic_id, t.name AS topic_name, t.slug AS topic_slug, f.name AS forum_name
             $query ORDER BY p.date $direction, p.id $direction $limit");
 
         return array('count' => $count, 'posts' => $posts);

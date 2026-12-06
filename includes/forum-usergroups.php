@@ -5,13 +5,23 @@ if (!defined('ABSPATH')) {
 }
 
 class AsgarosForumUserGroups {
-    private static $asgarosforum = null;
-    private static $taxonomyName = 'asgarosforum-usergroup';
+    private static $asgarosforum       = null;
+    private static $taxonomyName       = 'asgarosforum-usergroup';
+    private static $user_groups_cache  = array();
+    private static $group_counts_cache = null;
+    private static $tag_html_cache     = array();
 
     public function __construct($asgarosForumObject) {
 		self::$asgarosforum = $asgarosForumObject;
 
         add_action('init', array($this, 'initialize'));
+
+        // Keep per-request usergroup caches consistent with any taxonomy mutations.
+        add_action('set_object_terms', array($this, 'invalidate_user_cache_on_terms'), 10, 4);
+        add_action('added_term_relationship', array($this, 'invalidate_user_cache_on_rel'), 10, 3);
+        add_action('deleted_term_relationships', array($this, 'invalidate_user_cache_on_rel'), 10, 3);
+        add_action('edited_term', array($this, 'invalidate_all_caches_on_term'), 10, 3);
+        add_action('delete_term', array($this, 'invalidate_all_caches_on_term'), 10, 3);
 
         // Users list in administration.
         add_filter('manage_users_columns', array($this, 'manageUsersColumns'));
@@ -24,6 +34,36 @@ class AsgarosForumUserGroups {
 
 		// Certain actions when a new user registers.
         add_action('user_register', array($this, 'add_new_user_to_usergroups'), 10, 1);
+    }
+
+    public static function clear_user_cache($user_id = 0) {
+        if ($user_id) {
+            unset(self::$user_groups_cache[(int) $user_id]);
+        } else {
+            self::$user_groups_cache = array();
+        }
+        self::$group_counts_cache = null;
+        if (!$user_id) {
+            self::$tag_html_cache = array();
+        }
+    }
+
+    public function invalidate_user_cache_on_terms($object_id, $terms, $tt_ids, $taxonomy) {
+        if ($taxonomy === self::$taxonomyName) {
+            self::clear_user_cache($object_id);
+        }
+    }
+
+    public function invalidate_user_cache_on_rel($object_id, $tt_id, $taxonomy) {
+        if ($taxonomy === self::$taxonomyName) {
+            self::clear_user_cache($object_id);
+        }
+    }
+
+    public function invalidate_all_caches_on_term($term_id, $tt_id, $taxonomy) {
+        if ($taxonomy === self::$taxonomyName) {
+            self::clear_user_cache();
+        }
     }
 
     public function initialize() {
@@ -331,12 +371,88 @@ class AsgarosForumUserGroups {
         return $userGroupCategories;
     }
 
+    // Batch-preload usergroups and their term meta for a set of users in 1 query.
+    public static function preload_user_groups(array $user_ids) {
+        $missing = array();
+        foreach ($user_ids as $uid) {
+            $uid = (int) $uid;
+            if ($uid > 0 && !isset(self::$user_groups_cache[$uid])) {
+                $missing[$uid]                 = $uid;
+                self::$user_groups_cache[$uid] = array();
+            }
+        }
+
+        if (empty($missing)) {
+            return;
+        }
+
+        $terms = wp_get_object_terms(array_values($missing), self::$taxonomyName, array('fields' => 'all_with_object_id'));
+        if (is_wp_error($terms) || empty($terms)) {
+            return;
+        }
+
+        $term_ids = array();
+        foreach ($terms as $term) {
+            $oid = isset($term->object_id) ? (int) $term->object_id : 0;
+            if ($oid > 0 && isset(self::$user_groups_cache[$oid])) {
+                self::$user_groups_cache[$oid][] = $term;
+                $term_ids[$term->term_id]        = (int) $term->term_id;
+            }
+        }
+
+        if (!empty($term_ids)) {
+            update_termmeta_cache(array_values($term_ids));
+        }
+    }
+
     // Returns all usergroups of an user.
     public static function getUserGroupsOfUser($userID, $fields = 'all', $filter_hidden = false) {
+        $uid = (int) $userID;
+        if ($uid <= 0) {
+            return array();
+        }
+
+        if ($fields === 'all' || $fields === 'ids') {
+            if (!isset(self::$user_groups_cache[$uid])) {
+                $terms = wp_get_object_terms($uid, self::$taxonomyName, array('fields' => 'all'));
+                if (is_wp_error($terms)) {
+                    $terms = array();
+                } else if (!empty($terms)) {
+                    update_termmeta_cache(wp_list_pluck($terms, 'term_id'));
+                }
+                self::$user_groups_cache[$uid] = $terms;
+            }
+
+            $usergroups_of_user = self::$user_groups_cache[$uid];
+
+            // Remove hidden usergroups.
+            if ($filter_hidden && !empty($usergroups_of_user)) {
+                $filtered = array();
+                foreach ($usergroups_of_user as $key => $value) {
+                    $visibility = self::get_usergroup_visibility($value->term_id);
+
+                    if ($visibility !== 'hidden') {
+                        $filtered[$key] = $value;
+                    }
+                }
+                $usergroups_of_user = $filtered;
+            }
+
+            if ($fields === 'ids') {
+                $ids = array();
+                foreach ($usergroups_of_user as $term) {
+                    $ids[] = (int) $term->term_id;
+                }
+                return $ids;
+            }
+
+            return $usergroups_of_user;
+        }
+
         $usergroups_of_user = wp_get_object_terms($userID, self::$taxonomyName, array('fields' => $fields));
 
         // Remove hidden usergroups.
-        if ($filter_hidden) {
+        if ($filter_hidden && is_array($usergroups_of_user)) {
             foreach ($usergroups_of_user as $key => $value) {
                 $visibility = self::get_usergroup_visibility($value->term_id);
 
@@ -449,9 +565,40 @@ class AsgarosForumUserGroups {
         return is_object_in_term($userID, self::$taxonomyName, $userGroupID);
     }
 
+    // Counts the users of all usergroups in one grouped query.
+    public static function countUsersOfAllUserGroups() {
+        if (self::$group_counts_cache !== null) {
+            return self::$group_counts_cache;
+        }
+
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT tt.term_id, COUNT(tr.object_id) AS cnt
+                 FROM {$wpdb->term_taxonomy} AS tt
+                 LEFT JOIN {$wpdb->term_relationships} AS tr ON tr.term_taxonomy_id = tt.term_taxonomy_id
+                 WHERE tt.taxonomy = %s
+                 GROUP BY tt.term_id;",
+                self::$taxonomyName
+            )
+        );
+
+        $counts = array();
+        if (!empty($rows)) {
+            foreach ($rows as $row) {
+                $counts[(int) $row->term_id] = (int) $row->cnt;
+            }
+        }
+        self::$group_counts_cache = $counts;
+
+        return $counts;
+    }
+
     // Counts the users of an usergroup.
     public static function countUsersOfUserGroup($userGroupID) {
-        return count(self::get_ids_of_users_in_usergroup($userGroupID));
+        $counts = self::countUsersOfAllUserGroups();
+        $gid    = (int) $userGroupID;
+        return isset($counts[$gid]) ? $counts[$gid] : 0;
     }
 
     //======================================================================
@@ -615,19 +762,46 @@ class AsgarosForumUserGroups {
 
     // Makes sure that only users who have access to the forum category will receive mails.
     public static function filterSubscriberMails($mails, $category_id) {
-        // Only filter when there are mails.
-        if (!empty($mails)) {
-            foreach ($mails as $key => $mail) {
-                // Get the user of the mail.
-                $userObject = get_user_by('email', $mail);
+        if (empty($mails)) {
+            return $mails;
+        }
 
-                if (!empty($userObject)) {
-                    $canAccess = self::canUserAccessForumCategory($userObject->ID, $category_id);
+        // Fast path: if the category has no usergroup restrictions, every subscriber has access.
+        $required_groups = self::getUserGroupsIDsOfForumCategory($category_id);
+        if (empty($required_groups)) {
+            return $mails;
+        }
 
-                    // When the user cant access the usergroup, remove it from the mail list.
-                    if (!$canAccess) {
-                        unset($mails[$key]);
-                    }
+        global $wpdb;
+        $placeholders = implode(',', array_fill(0, count($mails), '%s'));
+        $user_rows    = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT ID, user_email FROM {$wpdb->users} WHERE user_email IN ({$placeholders});",
+                array_values($mails)
+            )
+        );
+
+        $email_to_id = array();
+        $user_ids    = array();
+        if (!empty($user_rows)) {
+            foreach ($user_rows as $row) {
+                $email_to_id[strtolower($row->user_email)] = (int) $row->ID;
+                $user_ids[]                                = (int) $row->ID;
+            }
+        }
+
+        if (!empty($user_ids)) {
+            self::preload_user_groups($user_ids);
+        }
+
+        foreach ($mails as $key => $mail) {
+            $lower = strtolower($mail);
+            if (isset($email_to_id[$lower])) {
+                $canAccess = self::canUserAccessForumCategory($email_to_id[$lower], $category_id);
+
+                // When the user cant access the usergroup, remove it from the mail list.
+                if (!$canAccess) {
+                    unset($mails[$key]);
                 }
             }
         }
@@ -670,12 +844,18 @@ class AsgarosForumUserGroups {
 
     // Renders the tag for a usergroup which can be used inside profiles, posts and in the administration area.
     public static function render_usergroup_tag($usergroup_object, $font_weight = 'normal') {
+        $is_admin_ctx = is_admin();
+        $cache_key    = ((int) $usergroup_object->term_id).':'.$font_weight.':'.($is_admin_ctx ? '1' : '0');
+        if (isset(self::$tag_html_cache[$cache_key])) {
+            return self::$tag_html_cache[$cache_key];
+        }
+
         $color = self::getUserGroupColor($usergroup_object->term_id);
         $icon  = self::get_usergroup_icon($usergroup_object->term_id);
 
         // If the memberslist is enabled and we are inside the front-end, we will
         // generate a link to the memberslist filtered by the selected usergroup.
-        if (self::$asgarosforum->memberslist->functionality_enabled() && !is_admin()) {
+        if (self::$asgarosforum->memberslist->functionality_enabled() && !$is_admin_ctx) {
             $link = self::$asgarosforum->rewrite->get_link('members', false, array(
 				'filter_type' => 'group',
 				'filter_name' => $usergroup_object->term_id,
@@ -689,8 +869,6 @@ class AsgarosForumUserGroups {
 
             $output .= $usergroup_object->name;
             $output .= '</a>';
-
-            return $output;
         } else {
             $output = '<span class="af-usergroup-tag usergroup-tag-'.$usergroup_object->term_id.'" style="color: '.$color.' !important; border-color: '.$color.' !important; font-weight: '.$font_weight.' !important;">';
 
@@ -700,9 +878,10 @@ class AsgarosForumUserGroups {
 
             $output .= $usergroup_object->name;
             $output .= '</span>';
-
-            return $output;
         }
+
+        self::$tag_html_cache[$cache_key] = $output;
+        return $output;
     }
 
     public static function updateUserProfileFields($user_id) {

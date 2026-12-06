@@ -6,7 +6,7 @@ if (!defined('ABSPATH')) {
 
 class AsgarosForumDatabase {
     private $db;
-    private $db_version = 65;
+    private $db_version = 66;
     private $tables;
 
     public function __construct() {
@@ -122,7 +122,9 @@ class AsgarosForumDatabase {
             forum_status varchar(255) NOT NULL default 'normal',
             slug varchar(255) NOT NULL default '',
             PRIMARY KEY  (id),
-            KEY parent_id (parent_id)
+            KEY parent_id (parent_id),
+            KEY parent_forum (parent_forum),
+            KEY slug (slug(191))
             ) $charset_collate;";
 
             $sql[] = 'CREATE TABLE '.$this->tables->topics." (
@@ -137,8 +139,12 @@ class AsgarosForumDatabase {
             slug varchar(255) NOT NULL default '',
             PRIMARY KEY  (id),
             KEY parent_id (parent_id),
+            KEY author_id (author_id),
             KEY approved (approved),
-            KEY sticky (sticky)
+            KEY sticky (sticky),
+            KEY parent_approved_sticky (parent_id, approved, sticky),
+            KEY parent_approved_id (parent_id, approved, id),
+            KEY slug (slug(191))
             ) $charset_collate;";
 
             $sql[] = 'CREATE TABLE '.$this->tables->posts." (
@@ -157,13 +163,17 @@ class AsgarosForumDatabase {
             KEY date (date),
             KEY forum_id (forum_id),
             KEY forum_id_id (forum_id, id),
-            KEY parent_id_id (parent_id, id)
+            KEY parent_id_id (parent_id, id),
+            KEY author_id_id (author_id, id),
+            KEY parent_id_date_id (parent_id, date, id),
+            KEY forum_id_date_id (forum_id, date, id)
             ) $charset_collate;";
 
             $sql[] = 'CREATE TABLE '.$this->tables->reports." (
             post_id int(11) NOT NULL default '0',
             reporter_id int(11) NOT NULL default '0',
-            PRIMARY KEY  (post_id, reporter_id)
+            PRIMARY KEY  (post_id, reporter_id),
+            KEY reporter_id (reporter_id)
             ) $charset_collate;";
 
             $sql[] = 'CREATE TABLE '.$this->tables->reactions." (
@@ -172,7 +182,8 @@ class AsgarosForumDatabase {
             reaction varchar(20) NOT NULL default '',
             author_id int(11) NOT NULL default '0',
             datestamp datetime NOT NULL default '1000-01-01 00:00:00',
-            PRIMARY KEY  (post_id, user_id, reaction)
+            PRIMARY KEY  (post_id, user_id, reaction),
+            KEY author_reaction (author_id, reaction)
             ) $charset_collate;";
 
             $sql[] = 'CREATE TABLE '.$this->tables->polls." (
@@ -186,14 +197,16 @@ class AsgarosForumDatabase {
             id int(11) NOT NULL auto_increment,
             poll_id int(11) NOT NULL default '0',
             title varchar(255) NOT NULL default '',
-            PRIMARY KEY  (id)
+            PRIMARY KEY  (id),
+            KEY poll_id (poll_id)
             ) $charset_collate;";
 
             $sql[] = 'CREATE TABLE '.$this->tables->polls_votes." (
             poll_id int(11) NOT NULL default '0',
             option_id int(11) NOT NULL default '0',
             user_id int(11) NOT NULL default '0',
-            PRIMARY KEY  (poll_id, option_id, user_id)
+            PRIMARY KEY  (poll_id, option_id, user_id),
+            KEY poll_user (poll_id, user_id)
             ) $charset_collate;";
 
             require_once ABSPATH.'wp-admin/includes/upgrade.php';

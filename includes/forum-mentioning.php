@@ -56,7 +56,13 @@ class AsgarosForumMentioning {
         return $settings;
     }
 
+    private $routes_registered = false;
+
     public function initialize_routes() {
+        if ($this->routes_registered) {
+            return;
+        }
+        $this->routes_registered = true;
         // Cancel if mentioning functionality is disabled.
         if (!$this->asgarosforum->options['enable_mentioning']) {
             return;
@@ -153,8 +159,90 @@ class AsgarosForumMentioning {
         }
     }
 
+    private $mention_slug_cache = array();
+
+    public function preload_mentions_for_posts($posts) {
+        if (!$this->asgarosforum->options['enable_mentioning'] || empty($posts)) {
+            return;
+        }
+
+        $slugs = array();
+        foreach ($posts as $post) {
+            if (!empty($post->text) && strpos($post->text, '@') !== false) {
+                if (preg_match_all($this->regex_users, $post->text, $matches)) {
+                    foreach ($matches[1] as $raw_slug) {
+                        $key = strtolower($raw_slug);
+                        if (!array_key_exists($key, $this->mention_slug_cache)) {
+                            $slugs[$key] = $raw_slug;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (empty($slugs)) {
+            return;
+        }
+
+        foreach ($slugs as $key => $raw_slug) {
+            $this->mention_slug_cache[$key] = false;
+        }
+
+        global $wpdb;
+        $placeholders = implode(',', array_fill(0, count($slugs), '%s'));
+        $use_light    = !has_filter('asgarosforum_filter_username') && !has_filter('asgarosforum_filter_profile_link');
+
+        if ($use_light) {
+            $users = $wpdb->get_results(
+                $wpdb->prepare(
+                    "SELECT ID, display_name, user_nicename FROM {$wpdb->users} WHERE user_nicename IN ({$placeholders});",
+                    array_values($slugs)
+                )
+            );
+            if (!empty($users)) {
+                $uids     = array();
+                $slug_map = array();
+                foreach ($users as $u) {
+                    $uid                                                   = (int) $u->ID;
+                    $this->mention_slug_cache[strtolower($u->user_nicename)] = $u;
+                    $uids[]                                                = $uid;
+                    $slug_map[$uid]                                        = $u->user_nicename;
+                }
+                $this->asgarosforum->rewrite->prime_slug_cache('profile', $slug_map);
+                if (!empty($uids) && $this->asgarosforum->options['highlight_admin']) {
+                    $this->asgarosforum->permissions->preload_roles($uids);
+                }
+            }
+            return;
+        }
+
+        $users = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT * FROM {$wpdb->users} WHERE user_nicename IN ({$placeholders});",
+                array_values($slugs)
+            )
+        );
+
+        if (!empty($users)) {
+            $uids     = array();
+            $slug_map = array();
+            foreach ($users as $u) {
+                update_user_caches($u);
+                $uids[]         = (int) $u->ID;
+                $slug_map[$u->ID] = $u->user_nicename;
+            }
+            if (!empty($uids)) {
+                update_meta_cache('user', $uids);
+            }
+            foreach ($users as $u) {
+                $this->mention_slug_cache[strtolower($u->user_nicename)] = new WP_User($u);
+            }
+            $this->asgarosforum->rewrite->prime_slug_cache('profile', $slug_map);
+        }
+    }
+
     public function nice_name_to_link($content) {
-        if ($this->asgarosforum->options['enable_mentioning']) {
+        if ($this->asgarosforum->options['enable_mentioning'] && strpos($content, '@') !== false) {
             $content = preg_replace_callback($this->regex_users, array($this, 'create_link'), $content);
         }
 
@@ -163,10 +251,17 @@ class AsgarosForumMentioning {
 
     private function create_link($userMatchData) {
         $link = $userMatchData[0];
-        $user = get_user_by('slug', $userMatchData[1]);
+        $slug = $userMatchData[1];
+        $key  = strtolower($slug);
+
+        if (!array_key_exists($key, $this->mention_slug_cache)) {
+            $this->mention_slug_cache[$key] = get_user_by('slug', $slug);
+        }
+
+        $user = $this->mention_slug_cache[$key];
 
         if ($user) {
-            $link = $this->asgarosforum->renderUsername($user, '@'.$userMatchData[1]).$userMatchData[2];
+            $link = $this->asgarosforum->renderUsername($user, '@'.$slug).$userMatchData[2];
         }
 
         return $link;
@@ -193,12 +288,18 @@ class AsgarosForumMentioning {
 
         // Load required data.
         $post  = $this->asgarosforum->content->get_post($post_id);
-        $topic = $this->asgarosforum->content->get_topic($post->parent_id);
         $text  = stripslashes($post->text);
+
+        // Fast path: skip DOM parsing and topic lookup when no @ mention exists.
+        if (strpos($text, '@') === false) {
+            return false;
+        }
+
+        $topic = $this->asgarosforum->content->get_topic($post->parent_id);
 
         // Try to remove blockquotes to prevent unnecessary mentionings.
         // This functionality requires the libxml and dom extensions of PHP.
-        if (extension_loaded('libxml') && extension_loaded('dom')) {
+        if (stripos($text, '<blockquote') !== false && extension_loaded('libxml') && extension_loaded('dom')) {
             // Enable search.
             $search = true;
 

@@ -105,6 +105,10 @@ class AsgarosForumShortcodes {
 
     // Renders shortcodes inside of a post.
     public function render_post_shortcodes($content) {
+        if (strpos($content, '[') === false) {
+            return $content;
+        }
+
         global $shortcode_tags;
 
         // Do backup of original shortcode-tags.

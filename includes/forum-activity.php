@@ -40,14 +40,53 @@ class AsgarosForumActivity {
         $data = $this->load_activity_data();
 
         if (!empty($data)) {
+            // Batch-prime first-post IDs, topic slugs, post pages, and authors before the loop.
+            $topic_ids     = array();
+            $topic_slugs   = array();
+            $author_ids    = array();
+            $post_to_topic = array();
+
+            foreach ($data as $act) {
+                $tid         = (int) $act->parent_id;
+                $topic_ids[] = $tid;
+                if (!empty($act->topic_slug)) {
+                    $topic_slugs[$tid] = $act->topic_slug;
+                }
+                if (!empty($act->author_id)) {
+                    $author_ids[(int) $act->author_id] = (int) $act->author_id;
+                }
+                $post_to_topic[(int) $act->id] = $tid;
+            }
+
+            $this->asgarosforum->prime_first_posts($topic_ids);
+            if (!empty($topic_slugs)) {
+                $this->asgarosforum->rewrite->prime_slug_cache('topic', $topic_slugs);
+            }
+            if (!empty($author_ids)) {
+                $this->asgarosforum->prime_username_users(array_values($author_ids));
+            }
+
+            // Only compute post positions for non-first posts (replies).
+            $reply_pairs = array();
+            foreach ($post_to_topic as $pid => $tid) {
+                if (!$this->asgarosforum->is_first_post($pid, $tid)) {
+                    $reply_pairs[$pid] = $tid;
+                }
+            }
+            if (!empty($reply_pairs)) {
+                $this->asgarosforum->rewrite->prime_post_positions($reply_pairs);
+            }
+
             $date_today     = gmdate($this->asgarosforum->date_format);
             $date_yesterday = gmdate($this->asgarosforum->date_format, strtotime('-1 days'));
             $last_time      = false;
             $first_group    = true;
+            $is_relative    = ($this->asgarosforum->options['activity_timestamp_format'] === 'relative');
 
             foreach ($data as $activity) {
                 $current_time    = gmdate($this->asgarosforum->date_format, strtotime($activity->date));
                 $human_time_diff = $this->asgarosforum->get_activity_timestamp($activity->date, 'relative');
+                $display_time    = $is_relative ? $human_time_diff : $this->asgarosforum->get_activity_timestamp($activity->date);
 
                 if ($current_time == $date_today) {
                     $current_time = __('Today', 'asgaros-forum');
@@ -77,19 +116,13 @@ class AsgarosForumActivity {
                 // Get avatar if enabled.
                 $avatar = '';
 
-                /*
-                if ($this->asgarosforum->options['enable_avatars']) {
-                    $avatar = get_avatar($activity->author_id, 16, '', '', array('force_display' => true));
-                }
-                */
-
                 if ($this->asgarosforum->is_first_post($activity->id, $activity->parent_id)) {
                     $link      = $this->asgarosforum->get_link('topic', $activity->parent_id);
                     $link_html = '<a href="'.$link.'">'.$name_topic.'</a>';
                     echo '<div class="content-element activity-element">';
                     echo '<span class="activity-icon fas fa-comments '.esc_attr($read_status).'"></span>';
                     echo $avatar;
-                    echo sprintf(__('New topic %1$s created by %2$s.', 'asgaros-forum'), $link_html, $name_author).' <i class="activity-time">'.esc_html($this->asgarosforum->get_activity_timestamp($activity->date)).'</i>';
+                    echo sprintf(__('New topic %1$s created by %2$s.', 'asgaros-forum'), $link_html, $name_author).' <i class="activity-time">'.esc_html($display_time).'</i>';
                     echo '</div>';
                 } else {
                     $link      = $this->asgarosforum->rewrite->get_post_link($activity->id, $activity->parent_id);
@@ -97,7 +130,7 @@ class AsgarosForumActivity {
                     echo '<div class="content-element activity-element">';
                     echo '<span class="activity-icon fas fa-comment '.esc_attr($read_status).'"></span>';
                     echo $avatar;
-                    echo sprintf(__('%1$s replied in %2$s.', 'asgaros-forum'), $name_author, $link_html).' <i class="activity-time">'.esc_html($this->asgarosforum->get_activity_timestamp($activity->date)).'</i>';
+                    echo sprintf(__('%1$s replied in %2$s.', 'asgaros-forum'), $name_author, $link_html).' <i class="activity-time">'.esc_html($display_time).'</i>';
                     echo '</div>';
                 }
             }
@@ -136,13 +169,13 @@ class AsgarosForumActivity {
 
 			if ($this->asgarosforum->permissions->isModerator('current')) {
 				// Full data if the user is at least a moderator.
-				$query = "SELECT p.id, p.parent_id, p.date, p.author_id, t.name FROM {$this->asgarosforum->tables->posts} p, {$this->asgarosforum->tables->topics} t, (SELECT `id` FROM {$this->asgarosforum->tables->forums} WHERE parent_id IN ({$accessible_categories})) f WHERE p.parent_id = t.id AND t.parent_id = f.id AND t.approved = 1 AND p.date > '{$time_end}' ORDER BY p.id DESC {$query_limit};";
+				$query = "SELECT p.id, p.parent_id, p.date, p.author_id, t.name, t.slug AS topic_slug FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE f.parent_id IN ({$accessible_categories}) AND t.approved = 1 AND p.date > '{$time_end}' ORDER BY p.id DESC {$query_limit};";
 			} elseif (get_current_user_id() === 0) {
 				// Hide topics of private forums from guests.
-				$query = "SELECT p.id, p.parent_id, p.date, p.author_id, t.name FROM {$this->asgarosforum->tables->posts} p, {$this->asgarosforum->tables->topics} t, (SELECT `id`, `forum_status` FROM {$this->asgarosforum->tables->forums} WHERE parent_id IN ({$accessible_categories})) f WHERE p.parent_id = t.id AND t.parent_id = f.id AND f.forum_status <> 'private' AND t.approved = 1 AND p.date > '{$time_end}' ORDER BY p.id DESC {$query_limit};";
+				$query = "SELECT p.id, p.parent_id, p.date, p.author_id, t.name, t.slug AS topic_slug FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE f.parent_id IN ({$accessible_categories}) AND f.forum_status <> 'private' AND t.approved = 1 AND p.date > '{$time_end}' ORDER BY p.id DESC {$query_limit};";
 			} else {
 				// For everyone else only include data from topics of private forums if they got created by the current user.
-				$query = "SELECT p.id, p.parent_id, p.date, p.author_id, t.name FROM {$this->asgarosforum->tables->posts} p, {$this->asgarosforum->tables->topics} t, (SELECT `id`, `forum_status` FROM {$this->asgarosforum->tables->forums} WHERE parent_id IN ({$accessible_categories})) f WHERE p.parent_id = t.id AND t.parent_id = f.id AND (f.forum_status <> 'private' OR (f.forum_status = 'private' AND t.author_id = ".get_current_user_id().")) AND t.approved = 1 AND p.date > '{$time_end}' ORDER BY p.id DESC {$query_limit};";
+				$query = "SELECT p.id, p.parent_id, p.date, p.author_id, t.name, t.slug AS topic_slug FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE f.parent_id IN ({$accessible_categories}) AND (f.forum_status <> 'private' OR (f.forum_status = 'private' AND t.author_id = ".get_current_user_id().")) AND t.approved = 1 AND p.date > '{$time_end}' ORDER BY p.id DESC {$query_limit};";
 			}
 
 			return $this->asgarosforum->db->get_results($query);
@@ -167,13 +200,13 @@ class AsgarosForumActivity {
 
 			if ($this->asgarosforum->permissions->isModerator('current')) {
 				// Full data if the user is at least a moderator.
-				$query = "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} p, {$this->asgarosforum->tables->topics} t, (SELECT `id` FROM {$this->asgarosforum->tables->forums} WHERE parent_id IN ({$accessible_categories})) f WHERE p.parent_id = t.id AND t.parent_id = f.id AND t.approved = 1 AND p.date > '{$time_end}';";
+				$query = "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE f.parent_id IN ({$accessible_categories}) AND t.approved = 1 AND p.date > '{$time_end}';";
 			} elseif (get_current_user_id() === 0) {
 				// Hide topics of private forums from guests.
-				$query = "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} p, {$this->asgarosforum->tables->topics} t, (SELECT `id`, `forum_status` FROM {$this->asgarosforum->tables->forums} WHERE parent_id IN ({$accessible_categories})) f WHERE p.parent_id = t.id AND t.parent_id = f.id AND f.forum_status <> 'private' AND t.approved = 1 AND p.date > '{$time_end}';";
+				$query = "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE f.parent_id IN ({$accessible_categories}) AND f.forum_status <> 'private' AND t.approved = 1 AND p.date > '{$time_end}';";
 			} else {
 				// For everyone else only include data from topics of private forums if they got created by the current user.
-				$query = "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} p, {$this->asgarosforum->tables->topics} t, (SELECT `id`, `forum_status` FROM {$this->asgarosforum->tables->forums} WHERE parent_id IN ({$accessible_categories})) f WHERE p.parent_id = t.id AND t.parent_id = f.id AND (f.forum_status <> 'private' OR (f.forum_status = 'private' AND t.author_id = ".get_current_user_id().")) AND t.approved = 1 AND p.date > '{$time_end}';";
+				$query = "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE f.parent_id IN ({$accessible_categories}) AND (f.forum_status <> 'private' OR (f.forum_status = 'private' AND t.author_id = ".get_current_user_id().")) AND t.approved = 1 AND p.date > '{$time_end}';";
 			}
 
             return $this->asgarosforum->db->get_var($query);

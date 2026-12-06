@@ -7,6 +7,7 @@ if (!defined('ABSPATH')) {
 class AsgarosForumReports {
     private $asgarosforum         = null;
     private $current_user_reports = false;
+    private $report_add_nonce     = null;
 
     public function __construct($asgarosForumObject) {
         $this->asgarosforum = $asgarosForumObject;
@@ -30,12 +31,15 @@ class AsgarosForumReports {
                 $reporter_id = get_current_user_id();
 
                 if (!$this->report_exists($post_id, $reporter_id)) {
+                    if ($this->report_add_nonce === null) {
+                        $this->report_add_nonce = wp_create_nonce('asgaros_forum_report_add');
+                    }
                     $report_message = __('Are you sure that you want to report this post?', 'asgaros-forum');
                     $report_href    = $this->asgarosforum->rewrite->get_link('topic', $topic_id, array(
 						'post'       => $post_id,
 						'report_add' => 1,
 						'part'       => ($this->asgarosforum->current_page + 1),
-						'_wpnonce'   => wp_create_nonce('asgaros_forum_report_add'),
+						'_wpnonce'   => $this->report_add_nonce,
 					), '#postid-'.$post_id);
 
                     $output .= '<a href="'.$report_href.'" title="'.__('Report Post', 'asgaros-forum').'" onclick="return confirm(\''.$report_message.'\');">';
@@ -181,9 +185,25 @@ class AsgarosForumReports {
     }
 
     public function count_reports() {
-        $result = $this->get_reports();
+        $ids_categories = $this->asgarosforum->content->get_categories_ids();
+        if (empty($ids_categories)) {
+            return 0;
+        }
+        $ids_categories = implode(',', $ids_categories);
+        return (int) $this->asgarosforum->db->get_var(
+            "SELECT COUNT(DISTINCT r.post_id) FROM {$this->asgarosforum->tables->reports} AS r INNER JOIN {$this->asgarosforum->tables->posts} AS p ON r.post_id = p.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON p.forum_id = f.id WHERE f.parent_id IN ({$ids_categories});"
+        );
+    }
 
-        return count($result);
+    public function has_reports() {
+        $ids_categories = $this->asgarosforum->content->get_categories_ids();
+        if (empty($ids_categories)) {
+            return false;
+        }
+        $ids_categories = implode(',', $ids_categories);
+        return $this->asgarosforum->db->get_var(
+            "SELECT 1 FROM {$this->asgarosforum->tables->reports} AS r INNER JOIN {$this->asgarosforum->tables->posts} AS p ON r.post_id = p.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON p.forum_id = f.id WHERE f.parent_id IN ({$ids_categories}) LIMIT 1;"
+        ) !== null;
     }
 
     // Shows an info-message when there are new reports.
@@ -198,9 +218,7 @@ class AsgarosForumReports {
             return;
         }
 
-        $reports_counter = $this->count_reports();
-
-        if ($reports_counter > 0) {
+        if ($this->has_reports()) {
             $notice = __('There are reports.', 'asgaros-forum');
             $link   = $this->asgarosforum->rewrite->get_link('reports');
             $icon   = 'fas fa-exclamation-triangle';
@@ -231,8 +249,6 @@ class AsgarosForumReports {
                         $first_reporter = true;
 
                         foreach ($report['reporters'] as $reporter) {
-                            $userdata = get_userdata($reporter);
-
                             if (!$first_reporter) {
                                 echo ',&nbsp;';
                             }

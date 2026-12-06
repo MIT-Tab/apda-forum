@@ -12,15 +12,19 @@ class AsgarosForumOnline {
     private $interval_update       = false;
     private $interval_online       = false;
     private $online_users          = array();
+    private $online_users_map      = array();
     private $online_guests         = array();
     private $online_guests_changed = false;
 
     public function __construct($asgarosForumObject) {
-		$this->asgarosforum    = $asgarosForumObject;
-        $this->interval_update = (1 * MINUTE_IN_SECONDS);
-        $this->interval_online = (10 * MINUTE_IN_SECONDS);
+		$this->asgarosforum        = $asgarosForumObject;
+        $this->interval_update     = (1 * MINUTE_IN_SECONDS);
+        $this->interval_online     = (10 * MINUTE_IN_SECONDS);
+        $this->functionality_enabled = $this->asgarosforum->options['show_who_is_online'];
 
-        add_action('init', array($this, 'initialize'));
+        if (!did_action('init')) {
+            add_action('init', array($this, 'initialize'));
+        }
         add_action('clear_auth_cookie', array($this, 'delete_user_time_stamp'));
     }
 
@@ -69,8 +73,9 @@ class AsgarosForumOnline {
                 }
 
                 // Add the user to the online list when he is not already included.
-                if (!in_array($this->current_user_id, $this->online_users)) {
-                    $this->online_users[] = $this->current_user_id;
+                if (!isset($this->online_users_map[(int) $this->current_user_id])) {
+                    $this->online_users[]                                 = (int) $this->current_user_id;
+                    $this->online_users_map[(int) $this->current_user_id] = true;
                 }
             } else {
                 $unique_id = uniqid();
@@ -90,16 +95,17 @@ class AsgarosForumOnline {
             }
 
             // Clean up existing guests-entries.
+            $now_ts = strtotime($this->current_time_stamp);
             foreach ($this->online_guests as $key => $value) {
-                if ((strtotime($this->current_time_stamp) - strtotime($value)) > $this->interval_online) {
+                if (($now_ts - strtotime($value)) > $this->interval_online) {
                     unset($this->online_guests[$key]);
                     $this->online_guests_changed = true;
                 }
             }
 
-            // Save guest-timestamps back into database.
+            // Save guest-timestamps back into database without autoload bloat.
             if ($this->online_guests_changed) {
-                update_option('asgarosforum_guests_timestamps', $this->online_guests);
+                update_option('asgarosforum_guests_timestamps', $this->online_guests, false);
             }
         }
     }
@@ -107,25 +113,28 @@ class AsgarosForumOnline {
     public function load_online_users() {
         $minimum_check_time = date_i18n('Y-m-d H:i:s', (strtotime($this->current_time_stamp) - $this->interval_online));
 
-        // Get list of online users.
-        $query        = new AsgarosForumUserQuery(array('meta_key' => 'asgarosforum_online'));
-        $results_flag = $query->results;
+        // Fetch only currently online user IDs in a single SQL join instead of materializing all historical users.
+        $sql = $this->asgarosforum->db->prepare(
+            "SELECT DISTINCT t.user_id
+             FROM {$this->asgarosforum->db->usermeta} AS t
+             INNER JOIN {$this->asgarosforum->db->usermeta} AS f
+               ON f.user_id = t.user_id AND f.meta_key = 'asgarosforum_online'
+             INNER JOIN {$this->asgarosforum->db->users} AS u
+               ON u.ID = t.user_id
+             WHERE t.meta_key = 'asgarosforum_online_timestamp'
+               AND t.meta_value >= %s;",
+            $minimum_check_time
+        );
 
-        $query         = new AsgarosForumUserQuery(array(
-			'meta_key'     => 'asgarosforum_online_timestamp',
-			'meta_value'   => $minimum_check_time,
-			'meta_compare' => '>=',
-		));
-        $results_stamp = $query->results;
-
-        // Do an intersection by the keys of both arrays so we have all users with an online-flag and a valid timestamp.
-        $users_intersection = array_intersect_key($results_flag, $results_stamp);
-
-        // The array-keys are actually the user IDs.
-        $this->online_users = array_keys($users_intersection);
+        $ids                    = $this->asgarosforum->db->get_col($sql);
+        $this->online_users     = !empty($ids) ? array_map('intval', $ids) : array();
+        $this->online_users_map = array_flip($this->online_users);
 
         // Get list of online guests.
         $this->online_guests = get_option('asgarosforum_guests_timestamps', array());
+        if (!is_array($this->online_guests)) {
+            $this->online_guests = array();
+        }
     }
 
     public function render_statistics_element() {
@@ -137,46 +146,97 @@ class AsgarosForumOnline {
 
     public function render_online_information() {
         if ($this->functionality_enabled) {
-            $currently_online_users  = (!empty($this->online_users)) ? get_users(array('include' => $this->online_users)) : false;
+            $has_online_users        = !empty($this->online_users);
+            $use_light               = !has_filter('asgarosforum_filter_username') && !has_filter('asgarosforum_filter_profile_link');
+            $currently_online_users  = false;
             $currently_online_guests = (!empty($this->online_guests)) ? $this->online_guests : false;
+
+            if ($has_online_users && $this->asgarosforum->options['statistics_show_online_usernames']) {
+                if ($use_light) {
+                    $this->asgarosforum->prime_username_users($this->online_users);
+                } else {
+                    $currently_online_users = get_users(array('include' => $this->online_users, 'count_total' => false));
+                    if (!empty($currently_online_users)) {
+                        $slugs = array();
+                        foreach ($currently_online_users as $u) {
+                            $slugs[$u->ID] = $u->user_nicename;
+                        }
+                        $this->asgarosforum->rewrite->prime_slug_cache('profile', $slugs);
+                    }
+                }
+            }
 
             echo '<div id="statistics-online-users">';
 
             if ($this->asgarosforum->options['show_newest_member']) {
-                $newest_member = get_users(array(
-					'orderby' => 'ID',
-					'order'   => 'DESC',
-					'number'  => 1,
-				));
+                $newest_user = false;
+                if ($use_light) {
+                    $newest_user = $this->asgarosforum->db->get_row("SELECT ID, display_name, user_nicename FROM {$this->asgarosforum->db->users} ORDER BY ID DESC LIMIT 1;");
+                    if ($newest_user) {
+                        $this->asgarosforum->rewrite->prime_slug_cache('profile', array((int) $newest_user->ID => $newest_user->user_nicename));
+                        if ($this->asgarosforum->options['highlight_admin']) {
+                            $this->asgarosforum->permissions->preload_roles(array((int) $newest_user->ID));
+                        }
+                    }
+                } else {
+                    $newest_member = get_users(array(
+						'orderby'     => 'ID',
+						'order'       => 'DESC',
+						'number'      => 1,
+						'count_total' => false,
+					));
+                    if (!empty($newest_member)) {
+                        $newest_user = $newest_member[0];
+                        $this->asgarosforum->rewrite->prime_slug_cache('profile', array($newest_user->ID => $newest_user->user_nicename));
+                    }
+                }
 
-                echo '<span class="online-users-icon fas fa-user"></span>';
-                echo esc_html__('Newest Member:', 'asgaros-forum').'&nbsp;<i>'.$this->asgarosforum->renderUsername($newest_member[0]).'</i>';
-                echo '&nbsp;&middot;&nbsp;';
+                if ($newest_user) {
+                    echo '<span class="online-users-icon fas fa-user"></span>';
+                    echo esc_html__('Newest Member:', 'asgaros-forum').'&nbsp;<i>'.$this->asgarosforum->renderUsername($newest_user).'</i>';
+                    echo '&nbsp;&middot;&nbsp;';
+                }
             }
 
             echo '<span class="online-users-icon fas fa-users"></span>';
 
-            if ($currently_online_users || $currently_online_guests) {
+            if ($has_online_users || $currently_online_guests) {
                 echo esc_html__('Currently Online:', 'asgaros-forum').'&nbsp;<i>';
 
                 $loop_counter = 0;
 
-                if ($currently_online_users) {
+                if ($has_online_users) {
 					// Show the names of online users.
 					if ($this->asgarosforum->options['statistics_show_online_usernames']) {
-						foreach ($currently_online_users as $online_user) {
-							++$loop_counter;
+                        if ($use_light) {
+                            foreach ($this->online_users as $online_uid) {
+                                $rendered = $this->asgarosforum->getUsername($online_uid);
+                                if (!$rendered) {
+                                    continue;
+                                }
+                                ++$loop_counter;
 
-							if ($loop_counter > 1) {
-								echo ', ';
-							}
+                                if ($loop_counter > 1) {
+                                    echo ', ';
+                                }
 
-							echo $this->asgarosforum->renderUsername($online_user);
-						}
+                                echo $rendered;
+                            }
+                        } else if (!empty($currently_online_users)) {
+                            foreach ($currently_online_users as $online_user) {
+                                ++$loop_counter;
+
+                                if ($loop_counter > 1) {
+                                    echo ', ';
+                                }
+
+                                echo $this->asgarosforum->renderUsername($online_user);
+                            }
+                        }
 					} else {
 						++$loop_counter;
 
-						$users_counter        = count($currently_online_users);
+						$users_counter        = count($this->online_users);
 						$users_counter_output = sprintf(_n('%s User', '%s Users', $users_counter, 'asgaros-forum'), number_format_i18n($users_counter));
 						echo esc_html($users_counter_output);
 					}
@@ -204,11 +264,7 @@ class AsgarosForumOnline {
     }
 
     public function is_user_online($user_id) {
-        if ($this->functionality_enabled && in_array($user_id, $this->online_users)) {
-            return true;
-        } else {
-            return false;
-        }
+        return ($this->functionality_enabled && isset($this->online_users_map[(int) $user_id]));
     }
 
     public function last_seen($user_id) {

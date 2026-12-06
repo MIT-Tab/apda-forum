@@ -115,4 +115,5 @@ require '/wordpress/wp-content/plugins/asgaros-forum/tests/results-profiles.php'
 require '/wordpress/wp-content/plugins/asgaros-forum/tests/account-login.php';
 require '/wordpress/wp-content/plugins/asgaros-forum/tests/forum-search.php';
 require '/wordpress/wp-content/plugins/asgaros-forum/tests/apda-site-assets.php';
+require '/wordpress/wp-content/plugins/asgaros-forum/tests/performance-regressions.php';
 echo "FORUM_TESTS_PASSED\n";

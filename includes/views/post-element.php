@@ -19,22 +19,31 @@ if (!empty($_GET['highlight_post']) && $_GET['highlight_post'] == $post->id) {
 // Special CSS-class for online users.
 $user_online_class = ($this->online->is_user_online($post->author_id)) ? 'user-online' : 'user-offline';
 
-$user_data = get_userdata($post->author_id);
+$user_data           = get_userdata($post->author_id);
+$author_username     = $this->getUsername($post->author_id);
+$formatted_post_date = $this->format_date($post->date);
 
 echo '<div class="post-element '.esc_attr($highlight_class).' '.esc_attr($first_post_class).'" id="postid-'.esc_attr($post->id).'">';
 	echo '<div class="forum-post-header-container">';
 		echo '<div class="post-author '.esc_attr($user_online_class).'">';
 			// Show avatar if activated.
 			if ($this->options['enable_avatars']) {
-				$avatar_size = apply_filters('asgarosforum_filter_avatar_size', 64);
+				$avatar_size = isset($post_avatar_size) ? $post_avatar_size : apply_filters('asgarosforum_filter_avatar_size', 64);
 				echo get_avatar($post->author_id, $avatar_size, '', '', array('force_display' => true));
 			}
 
 			echo '<div class="post-author-blocks">';
 				echo '<div class="post-author-block-name">';
-					// Show username.
-					$username = apply_filters('asgarosforum_filter_post_username', $this->getUsername($post->author_id), $post->author_id);
-					echo wp_kses_post($username);
+					// Show username (cache wp_kses_post per author within the topic page).
+					if (isset($post_username_cache[$post->author_id])) {
+						echo $post_username_cache[$post->author_id];
+					} else {
+						$username = wp_kses_post(apply_filters('asgarosforum_filter_post_username', $author_username, $post->author_id));
+						if (isset($post_username_cache)) {
+							$post_username_cache[$post->author_id] = $username;
+						}
+						echo $username;
+					}
 					do_action('asgarosforum_after_post_username', $post->author_id);
 
 					// Mentioning name.
@@ -99,7 +108,7 @@ echo '<div class="post-element '.esc_attr($highlight_class).' '.esc_attr($first_
                     echo '<a href="'.esc_url($this->rewrite->get_post_link($post->id, $this->current_topic, ($this->current_page + 1))).'">#'.absint(($this->options['posts_per_page'] * $this->current_page) + $counter).'</a> &middot; ';
                 }
 
-                echo esc_html($this->format_date($post->date));
+                echo esc_html($formatted_post_date);
             echo '</div>';
 
             if ($this->current_view != 'post') {
@@ -109,34 +118,40 @@ echo '<div class="post-element '.esc_attr($highlight_class).' '.esc_attr($first_
 
         // Post message.
         echo '<div class="post-message">';
-            // Initial escaping.
-            $allowed_html           = wp_kses_allowed_html('post');
-            $allowed_html['iframe'] = array(
-				'width'           => array(),
-				'height'          => array(),
-				'src'             => array(),
-				'frameborder'     => array(),
-				'allowfullscreen' => array(),
-			);
+            // Initial escaping (reuse hoisted allowed_html when provided by showTopic).
+            if (!isset($allowed_html)) {
+                $allowed_html           = wp_kses_allowed_html('post');
+                $allowed_html['iframe'] = array(
+                    'width'           => array(),
+                    'height'          => array(),
+                    'src'             => array(),
+                    'frameborder'     => array(),
+                    'allowfullscreen' => array(),
+                );
+            }
             $post_content           = wp_kses($post->text, $allowed_html);
             $post_content           = stripslashes($post_content);
+            $post_content_autop     = wpautop($post_content);
 
-            echo '<div id="post-quote-container-'.esc_attr($post->id).'" style="display: none;"><blockquote><div class="quotetitle">'.esc_html__('Quote from', 'asgaros-forum').' '.$this->getUsername($post->author_id).' '.sprintf(__('on %s', 'asgaros-forum'), $this->format_date($post->date)).'</div>'.wpautop($post_content).'</blockquote><br></div>';
+            echo '<div id="post-quote-container-'.esc_attr($post->id).'" style="display: none;"><blockquote><div class="quotetitle">'.esc_html__('Quote from', 'asgaros-forum').' '.$author_username.' '.sprintf(__('on %s', 'asgaros-forum'), $formatted_post_date).'</div>'.$post_content_autop.'</blockquote><br></div>';
 
+            $needs_reautop = false;
             // Apply embedding-shortcodes if shortcodes are allowed.
-			if ($this->options['allow_shortcodes']) {
+			if ($this->options['allow_shortcodes'] && strpos($post_content, '[') !== false) {
 				global $wp_embed;
-				$post_content = $wp_embed->run_shortcode($post_content);
+				$post_content  = $wp_embed->run_shortcode($post_content);
+                $needs_reautop = true;
 			}
 
             // Automatically embed contents if enabled.
-            if ($this->options['embed_content']) {
+            if ($this->options['embed_content'] && stripos($post_content, 'http') !== false) {
                 global $wp_embed;
-				$post_content = $wp_embed->autoembed($post_content);
+				$post_content  = $wp_embed->autoembed($post_content);
+                $needs_reautop = true;
             }
 
-            // Wrap paragraphs.
-            $post_content = wpautop($post_content);
+            // Wrap paragraphs (reuse quote wpautop output when content was not altered by embeds).
+            $post_content = $needs_reautop ? wpautop($post_content) : $post_content_autop;
 
             // Render shortcodes.
             $post_content = $this->shortcode->render_post_shortcodes($post_content);
@@ -145,7 +160,9 @@ echo '<div class="post-element '.esc_attr($highlight_class).' '.esc_attr($first_
             $post_content = $this->mentioning->nice_name_to_link($post_content);
 
             // This function has to be called at last to ensure that we dont break links to mentioned users.
-            $post_content = make_clickable($post_content);
+            if (stripos($post_content, 'http') !== false || stripos($post_content, 'www.') !== false || strpos($post_content, '@') !== false) {
+                $post_content = make_clickable($post_content);
+            }
 
             // Apply custom filters.
             $post_content = apply_filters('asgarosforum_filter_post_content', $post_content, $post->id);
@@ -157,7 +174,8 @@ echo '<div class="post-element '.esc_attr($highlight_class).' '.esc_attr($first_
         echo '</div>';
 
         // Show post footer when the topic is approved.
-        if ($this->approval->is_topic_approved($this->current_topic)) {
+        $topic_is_approved = isset($is_topic_approved) ? $is_topic_approved : $this->approval->is_topic_approved($this->current_topic);
+        if ($topic_is_approved) {
             echo '<div class="post-footer">';
                 $this->reactions->render_reactions_area($post->id, $post->author_id);
 
@@ -180,12 +198,19 @@ echo '<div class="post-element '.esc_attr($highlight_class).' '.esc_attr($first_
             $this->reactions->render_reactions_summary_area($post->id);
         }
 
-        // Show signature.
+        // Show signature (cache sanitized HTML per author within the topic page).
         if ($this->current_view != 'post') {
-            $signature = $this->get_signature($post->author_id);
-
-            if ($signature !== false) {
-                echo '<div class="signature">'.wp_kses_post($signature).'</div>';
+            if (isset($post_sig_html_cache[$post->author_id])) {
+                echo $post_sig_html_cache[$post->author_id];
+            } else {
+                $signature = $this->get_signature($post->author_id);
+                $sig_html  = ($signature !== false)
+                    ? '<div class="signature">'.($this->options['signatures_html_allowed'] ? wp_kses_post($signature) : $signature).'</div>'
+                    : '';
+                if (isset($post_sig_html_cache)) {
+                    $post_sig_html_cache[$post->author_id] = $sig_html;
+                }
+                echo $sig_html;
             }
         }
 

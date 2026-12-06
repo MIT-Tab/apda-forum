@@ -251,41 +251,36 @@ class AsgarosForumNotifications {
         $notification_message = $this->asgarosforum->options['mail_template_new_post_message'];
         $notification_message = apply_filters('asgarosforum_filter_notify_topic_subscribers_message', $notification_message, $replacements);
 
-        // Prepare mailing-list.
-        $topic_subscribers = array();
-
-        // Get topic subscribers.
-        $topic_subscribers_query = array(
-            'fields'       => array('id', 'user_email'),
-            'exclude'      => array(get_current_user_id()),
-            'meta_key'     => 'asgarosforum_subscription_topic',
-            'meta_value'   => $topic->id,
-            'meta_compare' => '=',
+        // Fetch topic + global post subscribers in 1 SQL query and prime WP user + meta caches.
+        global $wpdb;
+        $exclude_uid       = get_current_user_id();
+        $topic_subscribers = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT DISTINCT u.*
+                 FROM {$wpdb->users} AS u
+                 INNER JOIN {$wpdb->usermeta} AS um ON um.user_id = u.ID
+                 WHERE u.ID <> %d
+                   AND (
+                       (um.meta_key = 'asgarosforum_subscription_topic' AND um.meta_value = %s)
+                       OR um.meta_key = 'asgarosforum_subscription_global_posts'
+                   );",
+                $exclude_uid,
+                (string) $topic->id
+            )
         );
 
-        $get_users_result = get_users($topic_subscribers_query);
-
-        if (!empty($get_users_result)) {
-            $topic_subscribers = array_merge($topic_subscribers, $get_users_result);
-        }
-
-        // Get global post subscribers.
-        $topic_subscribers_query = array(
-            'fields'       => array('id', 'user_email'),
-            'exclude'      => array(get_current_user_id()),
-            'meta_key'     => 'asgarosforum_subscription_global_posts',
-            'meta_compare' => 'EXISTS',
-        );
-
-        $get_users_result = get_users($topic_subscribers_query);
-
-        if (!empty($get_users_result)) {
-            $topic_subscribers = array_merge($topic_subscribers, $get_users_result);
+        if (!empty($topic_subscribers)) {
+            $sub_ids = array();
+            foreach ($topic_subscribers as $sub) {
+                update_user_caches($sub);
+                $sub_ids[] = (int) $sub->ID;
+            }
+            update_meta_cache('user', $sub_ids);
         }
 
         // Remove banned users from mailing list.
         foreach ($topic_subscribers as $key => $subscriber) {
-            if ($this->asgarosforum->permissions->isBanned($subscriber->id)) {
+            if ($this->asgarosforum->permissions->isBanned($subscriber->ID)) {
                 unset($topic_subscribers[$key]);
             }
         }
@@ -293,7 +288,7 @@ class AsgarosForumNotifications {
         // Remove non-moderators from mailing list.
         if ($this->asgarosforum->category_access_level == 'moderator') {
             foreach ($topic_subscribers as $key => $subscriber) {
-                if (!$this->asgarosforum->permissions->isModerator($subscriber->id)) {
+                if (!$this->asgarosforum->permissions->isModerator($subscriber->ID)) {
                     unset($topic_subscribers[$key]);
                 }
             }
@@ -360,54 +355,36 @@ class AsgarosForumNotifications {
 
         // Prepare mailing-list.
         if ($this->asgarosforum->options['allow_subscriptions']) {
-            $forum_subscribers = array();
-
-            // Get forum subscribers.
-            $forum_subscribers_query = array(
-                'fields'       => array('id', 'user_email'),
-                'exclude'      => array(get_current_user_id()),
-                'meta_key'     => 'asgarosforum_subscription_forum',
-                'meta_value'   => $topic->parent_id,
-                'meta_compare' => '=',
+            global $wpdb;
+            $exclude_uid       = get_current_user_id();
+            $forum_subscribers = $wpdb->get_results(
+                $wpdb->prepare(
+                    "SELECT DISTINCT u.*
+                     FROM {$wpdb->users} AS u
+                     INNER JOIN {$wpdb->usermeta} AS um ON um.user_id = u.ID
+                     WHERE u.ID <> %d
+                       AND (
+                           (um.meta_key = 'asgarosforum_subscription_forum' AND um.meta_value = %s)
+                           OR um.meta_key = 'asgarosforum_subscription_global_posts'
+                           OR um.meta_key = 'asgarosforum_subscription_global_topics'
+                       );",
+                    $exclude_uid,
+                    (string) $topic->parent_id
+                )
             );
 
-            $get_users_result = get_users($forum_subscribers_query);
-
-            if (!empty($get_users_result)) {
-                $forum_subscribers = array_merge($forum_subscribers, $get_users_result);
-            }
-
-            // Get global post subscribers.
-            $forum_subscribers_query = array(
-                'fields'       => array('id', 'user_email'),
-                'exclude'      => array(get_current_user_id()),
-                'meta_key'     => 'asgarosforum_subscription_global_posts',
-                'meta_compare' => 'EXISTS',
-            );
-
-            $get_users_result = get_users($forum_subscribers_query);
-
-            if (!empty($get_users_result)) {
-                $forum_subscribers = array_merge($forum_subscribers, $get_users_result);
-            }
-
-            // Get global topic subscribers.
-            $forum_subscribers_query = array(
-                'fields'       => array('id', 'user_email'),
-                'exclude'      => array(get_current_user_id()),
-                'meta_key'     => 'asgarosforum_subscription_global_topics',
-                'meta_compare' => 'EXISTS',
-            );
-
-            $get_users_result = get_users($forum_subscribers_query);
-
-            if (!empty($get_users_result)) {
-                $forum_subscribers = array_merge($forum_subscribers, $get_users_result);
+            if (!empty($forum_subscribers)) {
+                $sub_ids = array();
+                foreach ($forum_subscribers as $sub) {
+                    update_user_caches($sub);
+                    $sub_ids[] = (int) $sub->ID;
+                }
+                update_meta_cache('user', $sub_ids);
             }
 
             // Remove banned users from mailing list.
             foreach ($forum_subscribers as $key => $subscriber) {
-                if ($this->asgarosforum->permissions->isBanned($subscriber->id)) {
+                if ($this->asgarosforum->permissions->isBanned($subscriber->ID)) {
                     unset($forum_subscribers[$key]);
                 }
             }
@@ -415,7 +392,7 @@ class AsgarosForumNotifications {
             // Remove non-moderators from mailing list.
             if ($this->asgarosforum->category_access_level == 'moderator') {
                 foreach ($forum_subscribers as $key => $subscriber) {
-                    if (!$this->asgarosforum->permissions->isModerator($subscriber->id)) {
+                    if (!$this->asgarosforum->permissions->isModerator($subscriber->ID)) {
                         unset($forum_subscribers[$key]);
                     }
                 }
@@ -455,10 +432,13 @@ class AsgarosForumNotifications {
         $this->send_notifications($this->mailing_list, $notification_subject, $notification_message, $replacements);
     }
 
+    private $mailing_list_set = array();
+
     // Adds a mail to a mailing list. Ensures that this mail is not already included.
     public function add_to_mailing_list($mail) {
-        if (!in_array($mail, $this->mailing_list)) {
-            $this->mailing_list[] = $mail;
+        if (!isset($this->mailing_list_set[$mail])) {
+            $this->mailing_list_set[$mail] = true;
+            $this->mailing_list[]          = $mail;
         }
     }
 
@@ -496,20 +476,23 @@ class AsgarosForumNotifications {
         }
 
         // Prepare header and send mails.
-        add_filter('wp_mail_content_type', array($this, 'wpdocs_set_html_mail_content_type'));
+        if (!empty($mails)) {
+            add_filter('wp_mail_content_type', array($this, 'wpdocs_set_html_mail_content_type'));
 
-        $mail_headers = $this->get_mail_headers();
+            $mail_headers = $this->get_mail_headers();
 
-        foreach ($mails as $mail) {
-            $message = $this->apply_replacements($mail, $message_template, $replacements);
+            foreach ($mails as $mail) {
+                $message = $this->apply_replacements($mail, $message_template, $replacements);
 
-            wp_mail($mail, $subject, $message, $mail_headers);
+                wp_mail($mail, $subject, $message, $mail_headers);
+            }
+
+            remove_filter('wp_mail_content_type', array($this, 'wpdocs_set_html_mail_content_type'));
         }
 
-        remove_filter('wp_mail_content_type', array($this, 'wpdocs_set_html_mail_content_type'));
-
         // Clear mailing-list after sending notifications.
-        $this->mailing_list = array();
+        $this->mailing_list     = array();
+        $this->mailing_list_set = array();
     }
 
     public function wpdocs_set_html_mail_content_type() {

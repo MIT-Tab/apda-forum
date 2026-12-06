@@ -56,7 +56,7 @@ class AsgarosForumPagination {
             $num_pages = ceil($element_counter / $this->asgarosforum->options['topics_per_page']);
             $select_url = $this->asgarosforum->get_link('search', false, $this->asgarosforum->search->get_query_args(), '', false);
         } else if ($location === 'members') {
-            $count     = count($this->asgarosforum->memberslist->memberslist);
+            $count     = ($this->asgarosforum->memberslist->members_total !== null) ? $this->asgarosforum->memberslist->members_total : count($this->asgarosforum->memberslist->memberslist);
             $num_pages = ceil($count / $this->asgarosforum->options['members_per_page']);
         } else if ($location === 'activity') {
             $count     = $this->asgarosforum->activity->count_activity_data(true);

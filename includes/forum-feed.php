@@ -94,34 +94,83 @@ class AsgarosForumFeed {
             $feed_data = false;
 
             if ($this->asgarosforum->current_view === 'forum') {
-                $query_post_content = "SELECT p.text FROM {$this->asgarosforum->tables->posts} AS p WHERE p.parent_id = t.id ORDER BY p.id ASC LIMIT 1";
-                $query_post_date    = "SELECT p.date FROM {$this->asgarosforum->tables->posts} AS p WHERE p.parent_id = t.id ORDER BY p.id ASC LIMIT 1";
-
-                $feed_data = $this->asgarosforum->db->get_results("SELECT t.id, t.name, ({$query_post_content}) AS text, ({$query_post_date}) AS date, t.author_id FROM {$this->asgarosforum->tables->topics} AS t WHERE t.parent_id = {$this->asgarosforum->current_forum} AND t.approved = 1 ORDER BY t.id DESC LIMIT 0, 50;");
+                $topics = $this->asgarosforum->db->get_results(
+                    $this->asgarosforum->db->prepare(
+                        "SELECT id, name, slug, author_id FROM {$this->asgarosforum->tables->topics} WHERE parent_id = %d AND approved = 1 ORDER BY id DESC LIMIT 0, 50;",
+                        $this->asgarosforum->current_forum
+                    )
+                );
+                if (!empty($topics)) {
+                    $tids        = array();
+                    $topic_slugs = array();
+                    foreach ($topics as $t) {
+                        $tids[] = (int) $t->id;
+                        if (!empty($t->slug)) {
+                            $topic_slugs[(int) $t->id] = $t->slug;
+                        }
+                    }
+                    $this->asgarosforum->rewrite->prime_slug_cache('topic', $topic_slugs);
+                    $first_posts = $this->asgarosforum->db->get_results(
+                        "SELECT p.parent_id, p.text, p.date FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN (SELECT parent_id, MIN(id) AS first_id FROM {$this->asgarosforum->tables->posts} WHERE parent_id IN (".implode(',', $tids).") GROUP BY parent_id) AS fp ON p.id = fp.first_id;"
+                    );
+                    $fp_map = array();
+                    if (!empty($first_posts)) {
+                        foreach ($first_posts as $fp) {
+                            $fp_map[(int) $fp->parent_id] = $fp;
+                        }
+                    }
+                    $feed_data = array();
+                    foreach ($topics as $t) {
+                        $tid     = (int) $t->id;
+                        $t->text = isset($fp_map[$tid]) ? $fp_map[$tid]->text : '';
+                        $t->date = isset($fp_map[$tid]) ? $fp_map[$tid]->date : '';
+                        $feed_data[] = $t;
+                    }
+                }
             } else if ($this->asgarosforum->current_view === 'topic') {
-                $feed_data = $this->asgarosforum->db->get_results("SELECT p.id, p.parent_id, t.name, p.date, p.text, p.author_id FROM {$this->asgarosforum->tables->posts} AS p, {$this->asgarosforum->tables->topics} AS t WHERE p.parent_id = {$this->asgarosforum->current_topic} AND t.id = p.parent_id ORDER BY p.id DESC LIMIT 0, 50;");
+                $feed_data = $this->asgarosforum->db->get_results(
+                    $this->asgarosforum->db->prepare(
+                        "SELECT p.id, p.parent_id, t.name, t.slug AS topic_slug, p.date, p.text, p.author_id FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON t.id = p.parent_id WHERE p.parent_id = %d ORDER BY p.id DESC LIMIT 0, 50;",
+                        $this->asgarosforum->current_topic
+                    )
+                );
+                if (!empty($feed_data)) {
+                    $pos_pairs = array();
+                    foreach ($feed_data as $el) {
+                        $pos_pairs[(int) $el->id] = (int) $el->parent_id;
+                        if (!empty($el->topic_slug)) {
+                            $this->asgarosforum->rewrite->prime_slug_cache('topic', array((int) $el->parent_id => $el->topic_slug));
+                        }
+                    }
+                    $this->asgarosforum->rewrite->prime_post_positions($pos_pairs);
+                }
             }
 
             if (!empty($feed_data)) {
+                $author_ids = array();
+                foreach ($feed_data as $el) {
+                    if (!empty($el->author_id)) {
+                        $author_ids[(int) $el->author_id] = (int) $el->author_id;
+                    }
+                }
+                if (!empty($author_ids)) {
+                    cache_users(array_values($author_ids));
+                }
+
                 foreach ($feed_data as $element) {
+                    if ($this->asgarosforum->current_view === 'forum') {
+                        $item_link = esc_url($this->asgarosforum->rewrite->get_link('topic', absint($element->id)));
+                    } else {
+                        $item_link = esc_url($this->asgarosforum->rewrite->get_post_link($element->id, absint($element->parent_id)));
+                    }
+
                     echo '<item>'.PHP_EOL;
                         echo '<title>'.esc_html(stripslashes($element->name)).'</title>'.PHP_EOL;
-
-                        if ($this->asgarosforum->current_view === 'forum') {
-                            echo '<link>'.esc_url($this->asgarosforum->rewrite->get_link('topic', absint($element->id))).'</link>'.PHP_EOL;
-                        } else if ($this->asgarosforum->current_view === 'topic') {
-                            echo '<link>'.esc_url($this->asgarosforum->rewrite->get_post_link($element->id, absint($element->parent_id))).'</link>'.PHP_EOL;
-                        }
-
+                        echo '<link>'.$item_link.'</link>'.PHP_EOL;
                         echo '<pubDate>'.esc_html(mysql2date('D, d M Y H:i:s +0000', $element->date, false)).'</pubDate>'.PHP_EOL;
                         echo '<description><![CDATA['.esc_html(wp_strip_all_tags($element->text)).']]></description>'.PHP_EOL;
                         echo '<dc:creator>'.esc_html($this->asgarosforum->get_plain_username($element->author_id)).'</dc:creator>'.PHP_EOL;
-
-                        if ($this->asgarosforum->current_view === 'forum') {
-                            echo '<guid isPermaLink="true">'.esc_url($this->asgarosforum->rewrite->get_link('topic', absint($element->id))).'</guid>'.PHP_EOL;
-                        } else if ($this->asgarosforum->current_view === 'topic') {
-                            echo '<guid isPermaLink="true">'.esc_url($this->asgarosforum->rewrite->get_post_link($element->id, $element->parent_id)).'</guid>'.PHP_EOL;
-                        }
+                        echo '<guid isPermaLink="true">'.$item_link.'</guid>'.PHP_EOL;
                     echo '</item>'.PHP_EOL;
                 }
             }

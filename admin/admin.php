@@ -642,9 +642,42 @@ class AsgarosForumAdmin {
         return $columns;
   	}
 
+    private $users_table_post_counts = null;
+
     public function manage_users_custom_column($output, $column_name, $user_id) {
 		if ($column_name === 'forum-user-posts') {
-            $output .= $this->asgarosforum->content->count_posts_by_user($user_id);
+            if ($this->users_table_post_counts === null) {
+                $this->users_table_post_counts = array();
+                global $wp_list_table;
+                if (isset($wp_list_table->items) && is_array($wp_list_table->items) && !empty($wp_list_table->items)) {
+                    $ids = array();
+                    foreach ($wp_list_table->items as $u) {
+                        if (isset($u->ID)) {
+                            $uid                                = (int) $u->ID;
+                            $ids[$uid]                          = $uid;
+                            $this->users_table_post_counts[$uid] = 0;
+                        }
+                    }
+                    if (!empty($ids)) {
+                        $rows = $this->asgarosforum->db->get_results(
+                            "SELECT author_id, COUNT(id) AS cnt FROM {$this->asgarosforum->tables->posts} WHERE author_id IN (".implode(',', $ids).') GROUP BY author_id;'
+                        );
+                        if (!empty($rows)) {
+                            foreach ($rows as $row) {
+                                $this->users_table_post_counts[(int) $row->author_id] = (int) $row->cnt;
+                            }
+                        }
+                        AsgarosForumUserGroups::preload_user_groups(array_values($ids));
+                    }
+                }
+            }
+
+            $uid = (int) $user_id;
+            if (isset($this->users_table_post_counts[$uid])) {
+                $output .= $this->users_table_post_counts[$uid];
+            } else {
+                $output .= $this->asgarosforum->content->count_posts_by_user($uid);
+            }
 		}
 
         return $output;

@@ -7,6 +7,8 @@ if (!defined('ABSPATH')) {
 class AsgarosForumContent {
     private $asgarosforum         = null;
     private static $taxonomy_name = 'asgarosforum-category';
+    private $categories_cache     = array();
+    private $first_post_cache     = array();
     private $action               = false;
     private $data_subject;
     private $data_content;
@@ -15,6 +17,26 @@ class AsgarosForumContent {
 		$this->asgarosforum = $asgarosForumObject;
 
         add_action('init', array($this, 'initialize'));
+
+        // Keep per-request category cache coherent with term/meta mutations.
+        add_action('updated_term_meta', array($this, 'clear_categories_cache'));
+        add_action('added_term_meta', array($this, 'clear_categories_cache'));
+        add_action('deleted_term_meta', array($this, 'clear_categories_cache'));
+        add_action('created_term', array($this, 'clear_categories_cache'));
+        add_action('edited_term', array($this, 'clear_categories_cache'));
+        add_action('delete_term', array($this, 'clear_categories_cache'));
+    }
+
+    public function clear_categories_cache() {
+        $this->categories_cache = array();
+    }
+
+    public function clear_first_post_cache($topic_id = 0) {
+        if ($topic_id) {
+            unset($this->first_post_cache[(int) $topic_id]);
+        } else {
+            $this->first_post_cache = array();
+        }
     }
 
     public function initialize() {
@@ -205,8 +227,8 @@ class AsgarosForumContent {
                 // Upload files.
                 $this->asgarosforum->uploads->upload_files($this->asgarosforum->current_post, $add_topic['upload_list']);
 
-                // Create link.
-                $link = html_entity_decode($this->asgarosforum->rewrite->get_post_link($this->asgarosforum->current_post, $this->asgarosforum->current_topic));
+                // Create link (new topic's opening post is always on page 1).
+                $link = html_entity_decode($this->asgarosforum->rewrite->get_post_link($this->asgarosforum->current_post, $this->asgarosforum->current_topic, 1));
 
                 // Special instructions for un/approved topics.
                 if ($this->asgarosforum->approval->is_topic_approved($this->asgarosforum->current_topic)) {
@@ -332,8 +354,8 @@ class AsgarosForumContent {
                     $this->asgarosforum->db->update($this->asgarosforum->tables->topics, array('name' => $edit_post['subject']), array('id' => $this->asgarosforum->current_topic), array('%s'), array('%d'));
                 }
 
-                // Create link.
-                $link = html_entity_decode($this->asgarosforum->rewrite->get_post_link($this->asgarosforum->current_post, $this->asgarosforum->current_topic));
+                // Create link (new topic's opening post is always on page 1).
+                $link = html_entity_decode($this->asgarosforum->rewrite->get_post_link($this->asgarosforum->current_post, $this->asgarosforum->current_topic, 1));
             } else {
                 $link = $this->asgarosforum->rewrite->get_link('home');
             }
@@ -355,6 +377,9 @@ class AsgarosForumContent {
         }
 
         $this->asgarosforum->notifications->update_topic_subscription_status($this->asgarosforum->current_topic);
+        if ($this->asgarosforum->options['enable_mentioning']) {
+            $this->asgarosforum->mentioning;
+        }
 
         do_action('asgarosforum_after_'.$this->get_action().'_submit', $this->asgarosforum->current_post, $this->asgarosforum->current_topic, $this->data_subject, $this->data_content, $link, $author_id);
 
@@ -388,7 +413,9 @@ class AsgarosForumContent {
         );
 
         // Return the ID of the inserted forum.
-        return $this->asgarosforum->db->insert_id;
+        $forum_id = $this->asgarosforum->db->insert_id;
+        $this->asgarosforum->clear_forums_cache();
+        return $forum_id;
     }
 
     // Inserts a new topic.
@@ -425,6 +452,10 @@ class AsgarosForumContent {
         $inserted_ids           = new stdClass();
         $inserted_ids->topic_id = $this->asgarosforum->db->insert_id;
 
+        // Prime approval and slug caches for immediate follow-up operations.
+        $this->asgarosforum->approval->prime_topic_approved($inserted_ids->topic_id, $approved);
+        $this->asgarosforum->rewrite->prime_slug_cache('topic', array($inserted_ids->topic_id => $topic_slug));
+
         // Now create a post inside this topic and save its ID as well.
         $inserted_ids->post_id = $this->insert_post($inserted_ids->topic_id, $forum_id, $text, $author_id, $uploads);
 
@@ -453,7 +484,10 @@ class AsgarosForumContent {
 		), array('%s', '%d', '%d', '%s', '%d', '%s'));
 
         // Return the ID of the inserted post.
-        return $this->asgarosforum->db->insert_id;
+        $post_id = $this->asgarosforum->db->insert_id;
+        unset($this->asgarosforum->cache['get_lastpost_in_topic'][$topic_id]);
+        $this->asgarosforum->clear_user_post_count_cache($author_id);
+        return $post_id;
     }
 
     //======================================================================
@@ -524,7 +558,15 @@ class AsgarosForumContent {
         if ($enable_filtering) {
             $ids_categories_excluded = apply_filters('asgarosforum_filter_get_categories', array());
             $ids_categories_included = $this->asgarosforum->shortcode->includeCategories;
-            $meta_query_filter       = $this->get_categories_filter();
+        }
+
+        $cache_key = ($enable_filtering ? '1' : '0').':'.get_current_user_id().':'.implode(',', (array) $ids_categories_excluded).':'.implode(',', (array) $ids_categories_included);
+        if (isset($this->categories_cache[$cache_key])) {
+            return $this->categories_cache[$cache_key];
+        }
+
+        if ($enable_filtering) {
+            $meta_query_filter = $this->get_categories_filter();
         }
 
         $categories_list = get_terms(array(
@@ -540,13 +582,19 @@ class AsgarosForumContent {
             $categories_list = AsgarosForumUserGroups::filterCategories($categories_list);
         }
 
-        // Get information about ordering.
-        foreach ($categories_list as $category) {
-            $category->order = get_term_meta($category->term_id, 'order', true);
+        if (!empty($categories_list) && !is_wp_error($categories_list)) {
+            update_termmeta_cache(wp_list_pluck($categories_list, 'term_id'));
+
+            // Get information about ordering.
+            foreach ($categories_list as $category) {
+                $category->order = get_term_meta($category->term_id, 'order', true);
+            }
+
+            // Sort the categories based on ordering information.
+            usort($categories_list, array($this, 'get_categories_compare'));
         }
 
-        // Sort the categories based on ordering information.
-        usort($categories_list, array($this, 'get_categories_compare'));
+        $this->categories_cache[$cache_key] = $categories_list;
 
         return $categories_list;
     }
@@ -597,11 +645,20 @@ class AsgarosForumContent {
     }
 
     public function get_post($post_id) {
-        return $this->asgarosforum->db->get_row("SELECT p1.*, (SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} AS p2 WHERE p2.author_id = p1.author_id) AS author_posts FROM {$this->asgarosforum->tables->posts} AS p1 WHERE p1.id = {$post_id};");
+        $post = $this->asgarosforum->db->get_row($this->asgarosforum->db->prepare("SELECT * FROM {$this->asgarosforum->tables->posts} WHERE id = %d;", $post_id));
+        if ($post) {
+            $post->author_posts = $this->asgarosforum->countPostsByUser($post->author_id);
+        }
+        return $post;
     }
 
     public function get_first_post($topic_id) {
-        return $this->asgarosforum->db->get_row("SELECT * FROM {$this->asgarosforum->tables->posts} WHERE parent_id = {$topic_id} ORDER BY id ASC LIMIT 1;");
+        $tid = (int) $topic_id;
+        if (!array_key_exists($tid, $this->first_post_cache)) {
+            $this->first_post_cache[$tid] = $this->asgarosforum->db->get_row($this->asgarosforum->db->prepare("SELECT * FROM {$this->asgarosforum->tables->posts} WHERE parent_id = %d ORDER BY id ASC LIMIT 1;", $tid));
+        }
+
+        return $this->first_post_cache[$tid];
     }
 
     public function get_posts_by_user($user_id) {
@@ -638,16 +695,62 @@ class AsgarosForumContent {
         $ids_categories = implode(',', $ids_categories);
 
         // Build query-part for ordering.
-        $query_order = "(SELECT MAX(id) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = t.id) DESC";
-        $query_order = apply_filters('asgarosforum_filter_get_threads_order', $query_order);
+        $default_order = "(SELECT MAX(id) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = t.id) DESC";
+        $query_order   = apply_filters('asgarosforum_filter_get_threads_order', $default_order);
 
         // Build query for calculating answers.
         $query_answers = "SELECT (COUNT(*) - 1) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = t.id";
 
-        // Build final query and get results.
-        $query = "SELECT t.id, t.name, t.views, t.sticky, t.closed, t.author_id, ({$query_answers}) AS answers FROM {$this->asgarosforum->tables->topics} AS t, {$this->asgarosforum->tables->forums} AS f WHERE t.parent_id = f.id AND f.parent_id IN ({$ids_categories}) AND t.approved = 1 AND ((t.sticky = 2) OR (t.parent_id = %d AND t.sticky = 1)) ORDER BY ".$query_order.';';
-		$query = $this->asgarosforum->db->prepare($query, $forum_id);
-		$query = apply_filters('asgarosforum_overwrite_get_sticky_topics_query', $query, $forum_id, $query_answers, $query_order);
+        if ($query_order === $default_order && !has_filter('asgarosforum_overwrite_get_sticky_topics_query')) {
+            // Fetch sticky topics first (tiny set via KEY parent_approved_sticky) to avoid scanning all forum posts.
+            $results = $this->asgarosforum->db->get_results(
+                $this->asgarosforum->db->prepare(
+                    "SELECT t.id, t.name, t.slug, t.views, t.sticky, t.closed, t.author_id
+                     FROM {$this->asgarosforum->tables->topics} AS t
+                     INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id
+                     WHERE f.parent_id IN ({$ids_categories})
+                       AND t.approved = 1
+                       AND ((t.sticky = 2) OR (t.parent_id = %d AND t.sticky = 1));",
+                    $forum_id
+                )
+            );
+
+            if (!empty($results)) {
+                $sticky_ids = array();
+                foreach ($results as $row) {
+                    $sticky_ids[] = (int) $row->id;
+                }
+                $stats_rows = $this->asgarosforum->db->get_results(
+                    "SELECT parent_id, MAX(id) AS last_post_id, (COUNT(*) - 1) AS answers
+                     FROM {$this->asgarosforum->tables->posts}
+                     WHERE parent_id IN (".implode(',', $sticky_ids).')
+                     GROUP BY parent_id;'
+                );
+                $stats_map = array();
+                if (!empty($stats_rows)) {
+                    foreach ($stats_rows as $sr) {
+                        $stats_map[(int) $sr->parent_id] = $sr;
+                    }
+                }
+                foreach ($results as $row) {
+                    $tid               = (int) $row->id;
+                    $row->answers      = isset($stats_map[$tid]) ? $stats_map[$tid]->answers : 0;
+                    $row->last_post_id = isset($stats_map[$tid]) ? (int) $stats_map[$tid]->last_post_id : 0;
+                }
+                usort($results, function ($a, $b) {
+                    return $b->last_post_id <=> $a->last_post_id;
+                });
+            }
+
+            $results = apply_filters('asgarosforum_filter_get_threads', $results);
+
+            return $results;
+        } else {
+            // Build final query and get results.
+            $query = "SELECT t.id, t.name, t.slug, t.views, t.sticky, t.closed, t.author_id, ({$query_answers}) AS answers FROM {$this->asgarosforum->tables->topics} AS t, {$this->asgarosforum->tables->forums} AS f WHERE t.parent_id = f.id AND f.parent_id IN ({$ids_categories}) AND t.approved = 1 AND ((t.sticky = 2) OR (t.parent_id = %d AND t.sticky = 1)) ORDER BY ".$query_order.';';
+            $query = $this->asgarosforum->db->prepare($query, $forum_id);
+            $query = apply_filters('asgarosforum_overwrite_get_sticky_topics_query', $query, $forum_id, $query_answers, $query_order);
+        }
 
 		$results = $this->asgarosforum->db->get_results($query);
         $results = apply_filters('asgarosforum_filter_get_threads', $results);
@@ -658,13 +761,7 @@ class AsgarosForumContent {
     // Returns all subforums.
     private $get_all_subforums_cache = false;
     public function get_all_subforums() {
-        if ($this->get_all_subforums_cache === false) {
-            $query = "SELECT * FROM {$this->asgarosforum->tables->forums} WHERE parent_forum != 0;";
-
-            $this->get_all_subforums_cache = $this->asgarosforum->db->get_results($query);
-        }
-
-        return $this->get_all_subforums_cache;
+        return $this->asgarosforum->get_all_subforums_cached();
     }
 
     public function get_topics($forum_id, $topic_offset, $number_of_topics) {
@@ -672,16 +769,36 @@ class AsgarosForumContent {
         $query_limit = $this->asgarosforum->db->prepare('LIMIT %d, %d', $topic_offset, $number_of_topics);
 
         // Build query-part for ordering.
-        $query_order = "(SELECT MAX(id) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = t.id) DESC";
-        $query_order = apply_filters('asgarosforum_filter_get_threads_order', $query_order);
+        $default_order = "(SELECT MAX(id) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = t.id) DESC";
+        $query_order   = apply_filters('asgarosforum_filter_get_threads_order', $default_order);
 
         // Build query for calculating answers.
         $query_answers = "SELECT (COUNT(*) - 1) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = t.id";
 
-        // Build final query and get results.
-        $query = "SELECT t.id, t.name, t.views, t.sticky, t.closed, t.author_id, ({$query_answers}) AS answers FROM {$this->asgarosforum->tables->topics} AS t WHERE t.parent_id = %d AND t.sticky = 0 AND t.approved = 1 ORDER BY {$query_order} {$query_limit};";
-		$query = $this->asgarosforum->db->prepare($query, $forum_id);
-		$query = apply_filters('asgarosforum_overwrite_get_topics_query', $query, $forum_id, $query_answers, $query_order, $query_limit);
+        if ($query_order === $default_order && !has_filter('asgarosforum_overwrite_get_topics_query')) {
+            // Pre-aggregate post stats for this forum using KEY forum_id_id instead of 2 correlated subqueries per topic.
+            $query = $this->asgarosforum->db->prepare(
+                "SELECT t.id, t.name, t.slug, t.views, t.sticky, t.closed, t.author_id,
+                        COALESCE(ps.answers, 0) AS answers,
+                        COALESCE(ps.last_post_id, 0) AS last_post_id
+                 FROM {$this->asgarosforum->tables->topics} AS t
+                 LEFT JOIN (
+                     SELECT parent_id, MAX(id) AS last_post_id, (COUNT(*) - 1) AS answers
+                     FROM {$this->asgarosforum->tables->posts}
+                     WHERE forum_id = %d
+                     GROUP BY parent_id
+                 ) AS ps ON ps.parent_id = t.id
+                 WHERE t.parent_id = %d AND t.sticky = 0 AND t.approved = 1
+                 ORDER BY ps.last_post_id DESC {$query_limit};",
+                $forum_id,
+                $forum_id
+            );
+        } else {
+            // Build final query and get results.
+            $query = "SELECT t.id, t.name, t.slug, t.views, t.sticky, t.closed, t.author_id, ({$query_answers}) AS answers FROM {$this->asgarosforum->tables->topics} AS t WHERE t.parent_id = %d AND t.sticky = 0 AND t.approved = 1 ORDER BY {$query_order} {$query_limit};";
+            $query = $this->asgarosforum->db->prepare($query, $forum_id);
+            $query = apply_filters('asgarosforum_overwrite_get_topics_query', $query, $forum_id, $query_answers, $query_order, $query_limit);
+        }
 
         $results = $this->asgarosforum->db->get_results($query);
         $results = apply_filters('asgarosforum_filter_get_threads', $results);
