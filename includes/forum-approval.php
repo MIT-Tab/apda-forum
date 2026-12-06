@@ -23,23 +23,27 @@ class AsgarosForumApproval {
 
     // Checks if a topic is approved.
     private $is_topic_approved_cache = array();
+    public function prime_topic_approved($topic_id, $approved) {
+        $tid = (int) $topic_id;
+        if ($tid > 0) {
+            $this->is_topic_approved_cache[$tid] = ((string) $approved === '1' || $approved === true);
+        }
+    }
+
     public function is_topic_approved($topic_id) {
+        $tid = (int) $topic_id;
         // Return false if no topic_id is set.
-        if (!$topic_id) {
+        if (!$tid) {
             return false;
         }
 
-        if (!isset($this->is_topic_approved_cache[$topic_id])) {
-            $approved = $this->asgarosforum->db->get_var("SELECT approved FROM {$this->asgarosforum->tables->topics} WHERE id = {$topic_id};");
+        if (!isset($this->is_topic_approved_cache[$tid])) {
+            $approved = $this->asgarosforum->db->get_var($this->asgarosforum->db->prepare("SELECT approved FROM {$this->asgarosforum->tables->topics} WHERE id = %d;", $tid));
 
-            if ($approved === '1') {
-                $this->is_topic_approved_cache[$topic_id] = true;
-            } else {
-                $this->is_topic_approved_cache[$topic_id] = false;
-            }
+            $this->is_topic_approved_cache[$tid] = ($approved === '1');
         }
 
-        return $this->is_topic_approved_cache[$topic_id];
+        return $this->is_topic_approved_cache[$tid];
     }
 
     // Approves a topic.
@@ -164,6 +168,17 @@ class AsgarosForumApproval {
         }
     }
 
+    public function has_unapproved_topics() {
+        $ids_categories = $this->asgarosforum->content->get_categories_ids();
+        if (empty($ids_categories)) {
+            return false;
+        }
+        $ids_categories = implode(',', $ids_categories);
+        return $this->asgarosforum->db->get_var(
+            "SELECT 1 FROM {$this->asgarosforum->tables->topics} AS t INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE f.parent_id IN ({$ids_categories}) AND t.approved = 0 LIMIT 1;"
+        ) !== null;
+    }
+
     // Shows an info-message when there are unapproved topics.
     public function notice_for_moderators() {
         // Ensure that the current user is at least a moderator.
@@ -171,9 +186,7 @@ class AsgarosForumApproval {
             return;
         }
 
-        $unapproved_topics = $this->get_unapproved_topics();
-
-        if (!empty($unapproved_topics)) {
+        if ($this->has_unapproved_topics()) {
             $notice = __('There are unapproved topics.', 'asgaros-forum');
             $link   = $this->asgarosforum->rewrite->get_link('unapproved');
             $icon   = 'fas fa-eye';

@@ -51,16 +51,17 @@ class AsgarosForumStatistics {
         $counters->views  = 0;
         $counters->users  = 0;
 
-        // Create counters query.
-        $queryTopics = 'SELECT COUNT(*) FROM '.self::$asgarosforum->tables->topics;
-        $queryPosts  = 'SELECT COUNT(*) FROM '.self::$asgarosforum->tables->posts;
-        $queryViews  = 0;
+        // Create single combined statistics query (scans topics once instead of twice).
+        $views_expr = self::$asgarosforum->options['count_topic_views'] ? 'COALESCE(SUM(views), 0)' : '0';
+        $topic_stats = $wpdb->get_row(
+            "SELECT COUNT(*) AS topics, {$views_expr} AS views FROM ".self::$asgarosforum->tables->topics
+        );
+        $posts_count = $wpdb->get_var('SELECT COUNT(*) FROM '.self::$asgarosforum->tables->posts);
 
-        if (self::$asgarosforum->options['count_topic_views']) {
-            $queryViews = 'SELECT SUM(views) FROM '.self::$asgarosforum->tables->topics;
-        }
-
-        $results = $wpdb->get_row("SELECT ({$queryTopics}) AS topics, ({$queryPosts}) AS posts, ({$queryViews}) AS views");
+        $results         = new stdClass();
+        $results->topics = $topic_stats ? $topic_stats->topics : 0;
+        $results->views  = $topic_stats ? $topic_stats->views : 0;
+        $results->posts  = $posts_count ? $posts_count : 0;
 
         // Count users.
         $results->users = self::$asgarosforum->count_users();

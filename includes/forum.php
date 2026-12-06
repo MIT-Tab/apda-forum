@@ -164,28 +164,57 @@ class AsgarosForum {
     public $cache           = array();   // Used to store selected database queries.
     public $rewrite         = null;
     public $shortcode       = null;
-    public $reports         = null;
-    public $profile         = null;
-    public $editor          = null;
-    public $reactions       = null;
-    public $mentioning      = null;
-    public $notifications   = null;
-    public $appearance      = null;
-    public $uploads         = null;
-    public $search          = null;
-    public $online          = null;
     public $content         = null;
-    public $breadcrumbs     = null;
-    public $activity        = null;
-    public $memberslist     = null;
-    public $pagination      = null;
-    public $unread          = null;
-    public $feed            = null;
     public $permissions     = null;
-    public $approval        = null;
-    public $spoilers        = null;
-    public $polls           = null;
-	public $private         = null;
+
+    // Lazy-loaded subsystems (instantiated on first access via __get()).
+    private $lazy_subsystems = array();
+    private static $lazy_class_map = array(
+        'reports'       => 'AsgarosForumReports',
+        'profile'       => 'AsgarosForumProfile',
+        'editor'        => 'AsgarosForumEditor',
+        'notifications' => 'AsgarosForumNotifications',
+        'uploads'       => 'AsgarosForumUploads',
+        'breadcrumbs'   => 'AsgarosForumBreadCrumbs',
+        'activity'      => 'AsgarosForumActivity',
+        'memberslist'   => 'AsgarosForumMembersList',
+        'pagination'    => 'AsgarosForumPagination',
+        'unread'        => 'AsgarosForumUnread',
+        'feed'          => 'AsgarosForumFeed',
+        'approval'      => 'AsgarosForumApproval',
+        'polls'         => 'AsgarosForumPolls',
+        'private'       => 'AsgarosForumPrivate',
+        'reactions'     => 'AsgarosForumReactions',
+        'mentioning'    => 'AsgarosForumMentioning',
+        'appearance'    => 'AsgarosForumAppearance',
+        'search'        => 'AsgarosForumSearch',
+        'online'        => 'AsgarosForumOnline',
+        'spoilers'      => 'AsgarosForumSpoilers',
+    );
+    private $statistics_initialized = false;
+
+    public function __get($name) {
+        if (isset(self::$lazy_class_map[$name])) {
+            if (!isset($this->lazy_subsystems[$name])) {
+                $class                         = self::$lazy_class_map[$name];
+                $this->lazy_subsystems[$name]  = new $class($this);
+            }
+            return $this->lazy_subsystems[$name];
+        }
+        return null;
+    }
+
+    public function __isset($name) {
+        return isset(self::$lazy_class_map[$name]) || isset($this->lazy_subsystems[$name]);
+    }
+
+    public function __set($name, $value) {
+        if (isset(self::$lazy_class_map[$name])) {
+            $this->lazy_subsystems[$name] = $value;
+            return;
+        }
+        $this->$name = $value;
+    }
 
     public function __construct() {
         // Initialize database.
@@ -224,34 +253,40 @@ class AsgarosForum {
         add_action('load-post-new.php', array($this, 'add_topic_meta_box_setup'));
 
         new AsgarosForumCompatibility($this);
-        new AsgarosForumStatistics($this);
         new AsgarosForumUserGroups($this);
         new AsgarosForumWidgets($this);
 
-        $this->rewrite       = new AsgarosForumRewrite($this);
-        $this->shortcode     = new AsgarosForumShortcodes($this);
-        $this->reports       = new AsgarosForumReports($this);
-        $this->profile       = new AsgarosForumProfile($this);
-        $this->editor        = new AsgarosForumEditor($this);
-        $this->reactions     = new AsgarosForumReactions($this);
-        $this->mentioning    = new AsgarosForumMentioning($this);
-        $this->notifications = new AsgarosForumNotifications($this);
-        $this->appearance    = new AsgarosForumAppearance($this);
-        $this->uploads       = new AsgarosForumUploads($this);
-        $this->search        = new AsgarosForumSearch($this);
-        $this->online        = new AsgarosForumOnline($this);
-        $this->content       = new AsgarosForumContent($this);
-        $this->breadcrumbs   = new AsgarosForumBreadCrumbs($this);
-        $this->activity      = new AsgarosForumActivity($this);
-        $this->memberslist   = new AsgarosForumMembersList($this);
-        $this->pagination    = new AsgarosForumPagination($this);
-        $this->unread        = new AsgarosForumUnread($this);
-        $this->feed          = new AsgarosForumFeed($this);
-        $this->permissions   = new AsgarosForumPermissions($this);
-        $this->approval      = new AsgarosForumApproval($this);
-        $this->spoilers      = new AsgarosForumSpoilers($this);
-        $this->polls         = new AsgarosForumPolls($this);
-		$this->private       = new AsgarosForumPrivate($this);
+        $this->rewrite     = new AsgarosForumRewrite($this);
+        $this->shortcode   = new AsgarosForumShortcodes($this);
+        $this->content     = new AsgarosForumContent($this);
+        $this->permissions = new AsgarosForumPermissions($this);
+
+        // Lightweight hook proxies so reactions, mentioning, spoilers, online, and appearance stay unloaded on non-forum pages.
+        add_action('rest_api_init', array($this, 'register_lazy_rest_routes'));
+        add_action('clear_auth_cookie', array($this, 'clear_online_flag_on_logout'));
+        if ($this->options['enable_spoilers']) {
+            add_shortcode('spoiler', array($this, 'render_spoiler_proxy'));
+        }
+        if (is_admin()) {
+            $this->appearance;
+        }
+    }
+
+    public function register_lazy_rest_routes() {
+        if ($this->options['enable_reactions']) {
+            $this->reactions->initialize_routes();
+        }
+        if ($this->options['enable_mentioning'] && $this->options['enable_mentioning_suggestions']) {
+            $this->mentioning->initialize_routes();
+        }
+    }
+
+    public function clear_online_flag_on_logout() {
+        delete_user_meta(get_current_user_id(), 'asgarosforum_online');
+    }
+
+    public function render_spoiler_proxy($atts = false, $content = false) {
+        return $this->spoilers->render_spoiler($atts, $content);
     }
 
     //======================================================================
@@ -419,8 +454,8 @@ class AsgarosForum {
 
         do_action('asgarosforum_execution_check');
 
-        // Set all base links.
-        if ($this->executePlugin || get_post($this->options['location'])) {
+        // Set all base links when executing the forum (get_link() lazily sets links on non-forum pages if needed).
+        if ($this->executePlugin) {
             $this->rewrite->set_links();
         }
 
@@ -431,23 +466,67 @@ class AsgarosForum {
         // Parse the URL.
         $this->rewrite->parse_url();
 
+        // Ensure appearance hooks (CSS / wp_head) are attached on forum pages.
+        $this->appearance;
+
         // Update online status.
         $this->online->update_online_status();
+
+        // Only instantiate unread subsystem on views that read or mutate unread state.
+        if (empty($this->current_view) || in_array($this->current_view, array('overview', 'forum', 'topic', 'unread', 'markallread'), true)) {
+            $this->unread;
+        }
 
         do_action('asgarosforum_prepare');
 
         switch ($this->current_view) {
             case 'forum':
+                $this->setParents($this->current_element, 'forum');
+                if ($this->options['enable_rss']) {
+                    $this->feed;
+                }
+                break;
             case 'addtopic':
                 $this->setParents($this->current_element, 'forum');
+                $this->editor;
+                if ($this->options['enable_polls']) {
+                    $this->polls;
+                }
+                if ($this->options['enable_mentioning']) {
+                    $this->mentioning;
+                }
                 break;
             case 'movetopic':
+                $this->setParents($this->current_element, 'topic');
+                break;
             case 'topic':
+                $this->setParents($this->current_element, 'topic');
+                if ($this->options['enable_rss']) {
+                    $this->feed;
+                }
+                if ($this->options['enable_polls']) {
+                    $this->polls;
+                }
+                if ($this->options['enable_mentioning']) {
+                    $this->mentioning;
+                }
+                break;
             case 'addpost':
                 $this->setParents($this->current_element, 'topic');
+                $this->editor;
+                if ($this->options['enable_mentioning']) {
+                    $this->mentioning;
+                }
                 break;
             case 'editpost':
                 $this->setParents($this->current_element, 'post');
+                $this->editor;
+                if ($this->options['enable_polls']) {
+                    $this->polls;
+                }
+                if ($this->options['enable_mentioning']) {
+                    $this->mentioning;
+                }
                 break;
             case 'markallread':
             case 'unread':
@@ -456,12 +535,16 @@ class AsgarosForum {
                 // Go back to the overview when this functionality is not enabled or the user is not logged-in.
                 if (!$this->options['allow_subscriptions'] || !is_user_logged_in()) {
                     $this->current_view = 'overview';
+                } else {
+                    $this->notifications;
                 }
                 break;
             case 'search':
                 // Go back to the overview when this functionality is not enabled.
                 if (!$this->options['enable_search']) {
                     $this->current_view = 'overview';
+                } else {
+                    $this->search;
                 }
                 break;
             case 'profile':
@@ -485,17 +568,26 @@ class AsgarosForum {
                 // Ensure that the user is at least a moderator.
                 if (!$this->permissions->isModerator('current')) {
                     $this->current_view = 'overview';
+                } else {
+                    $this->approval;
                 }
                 break;
             case 'reports':
                 // Ensure that the user is at least a moderator.
                 if (!$this->permissions->isModerator('current')) {
                     $this->current_view = 'overview';
+                } else {
+                    $this->reports;
                 }
                 break;
             default:
                 $this->current_view = 'overview';
                 break;
+        }
+
+        if ($this->current_view === 'overview' && $this->permissions->isModerator('current')) {
+            $this->reports;
+            $this->approval;
         }
 
         $this->shortcode->handleAttributes();
@@ -694,15 +786,22 @@ class AsgarosForum {
     }
 
     public function enqueue_css_js() {
-        if ($this->options['load_fontawesome']) {
-			wp_enqueue_style('af-fontawesome', $this->plugin_url.'libs/fontawesome/css/all.min.css', array(), $this->version);
-		}
+        $load_global_assets = $this->executePlugin
+            || is_active_widget(false, false, 'asgarosforumrecentposts_widget', true)
+            || is_active_widget(false, false, 'asgarosforumrecenttopics_widget', true)
+            || is_active_widget(false, false, 'asgarosforumsearch_widget', true);
 
-		if ($this->options['load_fontawesome_compat_v4']) {
-			wp_enqueue_style('af-fontawesome-compat-v4', $this->plugin_url.'libs/fontawesome/css/v4-shims.min.css', array(), $this->version);
-		}
+        if ($load_global_assets) {
+            if ($this->options['load_fontawesome']) {
+                wp_enqueue_style('af-fontawesome', $this->plugin_url.'libs/fontawesome/css/all.min.css', array(), $this->version);
+            }
 
-		wp_enqueue_style('af-widgets', $this->plugin_url.'skin/widgets.css', array(), $this->version);
+            if ($this->options['load_fontawesome_compat_v4']) {
+                wp_enqueue_style('af-fontawesome-compat-v4', $this->plugin_url.'libs/fontawesome/css/v4-shims.min.css', array(), $this->version);
+            }
+
+            wp_enqueue_style('af-widgets', $this->plugin_url.'skin/widgets.css', array(), $this->version);
+        }
 
         if (!$this->executePlugin) {
             return;
@@ -908,6 +1007,9 @@ class AsgarosForum {
 
             // Action hook for optional bottom navigation elements.
             echo '<div id="bottom-navigation">';
+            if ($this->options['allow_subscriptions'] && is_user_logged_in() && !isset($this->lazy_subsystems['notifications'])) {
+                $this->render_bottom_subscription_link($this->current_view);
+            }
             do_action('asgarosforum_bottom_navigation', $this->current_view);
             echo '</div>';
         }
@@ -918,6 +1020,67 @@ class AsgarosForum {
         echo '<div class="clear"></div>';
         echo '</div>';
         return ob_get_clean();
+    }
+
+    public function render_bottom_subscription_link($current_view) {
+        if ($current_view !== 'topic' && $current_view !== 'forum') {
+            return;
+        }
+
+        $user_id = get_current_user_id();
+        $level   = 1;
+        if (!empty(get_user_meta($user_id, 'asgarosforum_subscription_global_topics', true))) {
+            $level = 2;
+        } else if (!empty(get_user_meta($user_id, 'asgarosforum_subscription_global_posts', true))) {
+            $level = 3;
+        }
+
+        if ($current_view === 'topic') {
+            $topic_id = $this->current_topic;
+            if (!$this->approval->is_topic_approved($topic_id)) {
+                return;
+            }
+            echo '<span id="topic-subscription" class="fas fa-envelope"></span>';
+            $subs = get_user_meta($user_id, 'asgarosforum_subscription_topic');
+            if ($level == 3) {
+                $link = $this->get_link('subscriptions');
+                $text = __('You are subscribed to <b>all</b> topics.', 'asgaros-forum');
+            } else if ($subs && in_array($topic_id, $subs)) {
+                $link = $this->get_link('topic', $topic_id, array(
+                    'unsubscribe_topic' => $topic_id,
+                    '_wpnonce'          => wp_create_nonce('asgaros_forum_unsubscribe_topic'),
+                ));
+                $text = __('<b>Unsubscribe</b> from this topic.', 'asgaros-forum');
+            } else {
+                $link = $this->get_link('topic', $topic_id, array(
+                    'subscribe_topic' => $topic_id,
+                    '_wpnonce'        => wp_create_nonce('asgaros_forum_subscribe_topic'),
+                ));
+                $text = __('<b>Subscribe</b> to this topic.', 'asgaros-forum');
+            }
+            echo '<a href="'.esc_url($link).'">'.wp_kses_post($text).'</a>';
+        } else {
+            $forum_id = $this->current_forum;
+            echo '<span id="forum-subscription" class="fas fa-envelope"></span>';
+            $subs = get_user_meta($user_id, 'asgarosforum_subscription_forum');
+            if ($level > 1) {
+                $link = $this->get_link('subscriptions');
+                $text = __('You are subscribed to <b>all</b> forums.', 'asgaros-forum');
+            } else if ($subs && in_array($forum_id, $subs)) {
+                $link = $this->get_link('forum', $forum_id, array(
+                    'unsubscribe_forum' => $forum_id,
+                    '_wpnonce'          => wp_create_nonce('asgaros_forum_unsubscribe_forum'),
+                ));
+                $text = __('<b>Unsubscribe</b> from this forum.', 'asgaros-forum');
+            } else {
+                $link = $this->get_link('forum', $forum_id, array(
+                    'subscribe_forum' => $forum_id,
+                    '_wpnonce'        => wp_create_nonce('asgaros_forum_subscribe_forum'),
+                ));
+                $text = __('<b>Subscribe</b> to this forum.', 'asgaros-forum');
+            }
+            echo '<a href="'.esc_url($link).'">'.wp_kses_post($text).'</a>';
+        }
     }
 
     public function showMainTitleAndDescription() {
@@ -941,6 +1104,10 @@ class AsgarosForum {
     }
 
     public function overview() {
+        if (!$this->statistics_initialized) {
+            $this->statistics_initialized = true;
+            new AsgarosForumStatistics($this);
+        }
         $categories = $this->content->get_categories();
 
         require 'views/overview.php';
@@ -950,6 +1117,18 @@ class AsgarosForum {
         $counter      = 0;
         $topicStarter = $this->get_topic_starter($this->current_topic);
         $post         = $this->content->get_post($this->current_post);
+
+        if ($post) {
+            if ($this->options['enable_reactions']) {
+                $this->reactions->load_reactions_for_posts(array($post->id));
+            }
+            $uids = array_filter(array((int) $post->author_id, (int) $post->author_edit));
+            if (!empty($uids)) {
+                cache_users($uids);
+                AsgarosForumUserGroups::preload_user_groups($uids);
+            }
+            $this->mentioning->preload_mentions_for_posts(array($post));
+        }
 
         require 'views/post-element.php';
     }
@@ -1101,6 +1280,14 @@ class AsgarosForum {
         $subforums = $this->get_forums($category_id, $forum_id);
 
         if (!empty($subforums)) {
+            $sub_ids = array();
+            foreach ($subforums as $sf) {
+                $sub_ids[] = (int) $sf->id;
+            }
+            $this->prime_forum_stats_for_ids($sub_ids);
+            $this->unread->prime_forum_unread_status($sub_ids);
+            $this->prime_forum_lastposts($sub_ids);
+
             echo '<div class="title-element">';
                 echo esc_html__('Subforums', 'asgaros-forum');
                 echo '<span class="last-post-headline">'.esc_html__('Last post', 'asgaros-forum').'</span>';
@@ -1114,13 +1301,23 @@ class AsgarosForum {
         }
     }
 
-    public function showTopic() {
-        // Create a unique slug for this topic if necessary.
-        $topic = $this->content->get_topic($this->current_topic);
+    private $current_topic_slug = null;
+    private $topic_starter_cache = array();
 
-        if (empty($topic->slug)) {
-            $slug = $this->rewrite->create_unique_slug($topic->name, $this->tables->topics, 'topic');
-            $this->db->update($this->tables->topics, array('slug' => $slug), array('id' => $topic->id), array('%s'), array('%d'));
+    public function showTopic() {
+        // Create a unique slug for this topic if necessary (reuse slug fetched in setParents when available).
+        if ($this->current_topic_slug === null || $this->current_topic_slug === '') {
+            $topic = $this->content->get_topic($this->current_topic);
+
+            if ($topic && empty($topic->slug)) {
+                $slug = $this->rewrite->create_unique_slug($topic->name, $this->tables->topics, 'topic');
+                $this->db->update($this->tables->topics, array('slug' => $slug), array('id' => $topic->id), array('%s'), array('%d'));
+                $this->current_topic_slug = $slug;
+                $this->rewrite->prime_slug_cache('topic', array($topic->id => $slug));
+            } else if ($topic) {
+                $this->current_topic_slug = $topic->slug;
+                $this->rewrite->prime_slug_cache('topic', array($topic->id => $topic->slug));
+            }
         }
 
         // Get posts of topic.
@@ -1138,8 +1335,45 @@ class AsgarosForum {
                 echo '<div class="clear"></div>';
             echo '</div>';
 
-            $counter      = 0;
-            $topicStarter = $this->get_topic_starter($this->current_topic);
+            // Batch-prime reactions (for ONLY the current page's posts), authors, usergroups, and @mentions.
+            $post_ids = array();
+            $user_ids = array();
+            foreach ($posts as $p) {
+                $post_ids[] = (int) $p->id;
+                if (!empty($p->author_id)) {
+                    $user_ids[(int) $p->author_id] = (int) $p->author_id;
+                }
+                if (!empty($p->author_edit)) {
+                    $user_ids[(int) $p->author_edit] = (int) $p->author_edit;
+                }
+            }
+
+            if ($this->options['enable_reactions']) {
+                $this->reactions->load_reactions_for_posts($post_ids);
+            }
+            if (!empty($user_ids)) {
+                $uid_list = array_values($user_ids);
+                cache_users($uid_list);
+                AsgarosForumUserGroups::preload_user_groups($uid_list);
+            }
+            $this->mentioning->preload_mentions_for_posts($posts);
+
+            // Hoist loop-invariant values for post-element.php.
+            $allowed_html           = wp_kses_allowed_html('post');
+            $allowed_html['iframe'] = array(
+                'width'           => array(),
+                'height'          => array(),
+                'src'             => array(),
+                'frameborder'     => array(),
+                'allowfullscreen' => array(),
+            );
+            $post_avatar_size = $this->options['enable_avatars'] ? apply_filters('asgarosforum_filter_avatar_size', 64) : 64;
+
+            $counter             = 0;
+            $topicStarter        = $this->get_topic_starter($this->current_topic);
+            $post_username_cache = array();
+            $post_sig_html_cache = array();
+            $is_topic_approved   = $this->approval->is_topic_approved($this->current_topic);
             foreach ($posts as $post) {
                 require 'views/post-element.php';
             }
@@ -1275,7 +1509,101 @@ class AsgarosForum {
         return $this->topic_counter_cache;
     }
 
+    private $scoped_topic_counters = array();
+    private $scoped_post_counters  = array();
+    private $scoped_lastpost_ids   = array();
+
+    // Scoped stats loader for views like render_subforums() that only need 1-N specific forums instead of scanning all forums.
+    public function prime_forum_stats_for_ids(array $forum_ids) {
+        if ($this->topic_counter_cache !== null || $this->post_counters_cache !== null || $this->lastpost_forum_cache !== null) {
+            return;
+        }
+        if (has_filter('asgarosforum_overwrite_topic_counter_cache')
+            || has_filter('asgarosforum_overwrite_post_counter_cache')
+            || has_filter('asgarosforum_overwrite_lastpost_forum_cache')) {
+            return;
+        }
+
+        $this->ensure_forums_loaded();
+        $all_target = array();
+        $queue      = array();
+        foreach ($forum_ids as $fid) {
+            $fid = (int) $fid;
+            if ($fid > 0 && !isset($all_target[$fid])) {
+                $all_target[$fid] = $fid;
+                $queue[]          = $fid;
+            }
+        }
+        // Include any nested subforums so rolled-up counts match get_topic_counts()/get_post_counters().
+        while (!empty($queue)) {
+            $cur = array_pop($queue);
+            if (!empty($this->subforums_by_parent[$cur])) {
+                foreach ($this->subforums_by_parent[$cur] as $child) {
+                    $cid = (int) $child->id;
+                    if (!isset($all_target[$cid])) {
+                        $all_target[$cid] = $cid;
+                        $queue[]          = $cid;
+                    }
+                }
+            }
+        }
+        if (empty($all_target)) {
+            return;
+        }
+
+        $ids_sql = implode(',', $all_target);
+        $raw_topics = $this->db->get_results(
+            "SELECT parent_id AS forum_id, COUNT(*) AS topic_counter
+             FROM {$this->tables->topics}
+             WHERE parent_id IN ({$ids_sql}) AND approved = 1
+             GROUP BY parent_id;"
+        );
+        $raw_posts = $this->db->get_results(
+            "SELECT t.parent_id AS forum_id, COUNT(*) AS post_counter, MAX(p.id) AS last_post_id
+             FROM {$this->tables->posts} AS p
+             INNER JOIN {$this->tables->topics} AS t ON p.parent_id = t.id
+             WHERE p.forum_id IN ({$ids_sql}) AND t.approved = 1
+             GROUP BY t.parent_id;"
+        );
+
+        foreach ($all_target as $fid) {
+            $this->scoped_topic_counters[$fid] = 0;
+            $this->scoped_post_counters[$fid]  = 0;
+            $this->scoped_lastpost_ids[$fid]   = 0;
+        }
+        if (!empty($raw_topics)) {
+            foreach ($raw_topics as $row) {
+                $this->scoped_topic_counters[(int) $row->forum_id] = (int) $row->topic_counter;
+            }
+        }
+        if (!empty($raw_posts)) {
+            foreach ($raw_posts as $row) {
+                $fid                               = (int) $row->forum_id;
+                $this->scoped_post_counters[$fid]  = (int) $row->post_counter;
+                $this->scoped_lastpost_ids[$fid]   = (int) $row->last_post_id;
+            }
+        }
+
+        // Roll up nested subforums into their parent within the target set.
+        foreach ($this->all_subforums_list as $subforum) {
+            $sid = (int) $subforum->id;
+            $pid = (int) $subforum->parent_forum;
+            if (isset($all_target[$sid]) && isset($all_target[$pid])) {
+                $this->scoped_topic_counters[$pid] += $this->scoped_topic_counters[$sid];
+                $this->scoped_post_counters[$pid]  += $this->scoped_post_counters[$sid];
+                if ($this->scoped_lastpost_ids[$sid] > $this->scoped_lastpost_ids[$pid]) {
+                    $this->scoped_lastpost_ids[$pid] = $this->scoped_lastpost_ids[$sid];
+                }
+            }
+        }
+    }
+
     public function get_forum_topic_counter($forum_id) {
+        $fid = (int) $forum_id;
+        if ($this->topic_counter_cache === null && array_key_exists($fid, $this->scoped_topic_counters)) {
+            return (int) $this->scoped_topic_counters[$fid];
+        }
+
         $counters = $this->get_topic_counts();
 
         if (isset($counters[$forum_id])) {
@@ -1285,6 +1613,87 @@ class AsgarosForum {
         }
     }
 
+    private $all_forums_cache     = null;
+    private $forums_by_key_cache  = array();
+    private $subforums_by_parent  = array();
+    private $forums_by_id_cache   = array();
+    private $all_subforums_list   = array();
+
+    public function clear_forums_cache() {
+        $this->all_forums_cache    = null;
+        $this->forums_by_key_cache = array();
+        $this->subforums_by_parent = array();
+        $this->forums_by_id_cache  = array();
+        $this->all_subforums_list  = array();
+    }
+
+    private function ensure_forums_loaded() {
+        if ($this->all_forums_cache !== null) {
+            return;
+        }
+
+        $rows = $this->db->get_results("SELECT * FROM {$this->tables->forums} ORDER BY sort ASC;");
+        $this->all_forums_cache    = is_array($rows) ? $rows : array();
+        $this->forums_by_key_cache = array();
+        $this->subforums_by_parent = array();
+        $this->forums_by_id_cache  = array();
+        $this->all_subforums_list  = array();
+
+        $sub_counts = array();
+        $slug_map   = array();
+
+        foreach ($this->all_forums_cache as $f) {
+            $fid = (int) $f->id;
+            $pf  = (int) $f->parent_forum;
+            if ($pf !== 0) {
+                $sub_counts[$pf]              = isset($sub_counts[$pf]) ? ($sub_counts[$pf] + 1) : 1;
+                $this->subforums_by_parent[$pf][] = $f;
+                $this->all_subforums_list[]   = $f;
+            }
+            if (!empty($f->slug)) {
+                $slug_map[$fid] = $f->slug;
+            }
+            $this->forums_by_id_cache[$fid] = $f;
+        }
+
+        foreach ($this->all_forums_cache as $f) {
+            $f->count_subforums = isset($sub_counts[(int) $f->id]) ? $sub_counts[(int) $f->id] : 0;
+            $key                = ((int) $f->parent_id).':'.((int) $f->parent_forum);
+            $this->forums_by_key_cache[$key][] = $f;
+        }
+
+        if (!empty($slug_map)) {
+            $this->rewrite->prime_slug_cache('forum', $slug_map);
+        }
+    }
+
+    public function get_all_subforums_cached() {
+        $this->ensure_forums_loaded();
+        return $this->all_subforums_list;
+    }
+
+    public function get_all_forums_cached() {
+        $this->ensure_forums_loaded();
+        return $this->all_forums_cache;
+    }
+
+    private $forum_post_stats_raw = null;
+    private function get_forum_post_stats_raw() {
+        if ($this->forum_post_stats_raw === null) {
+            $this->forum_post_stats_raw = $this->db->get_results(
+                "SELECT t.parent_id AS forum_id, COUNT(*) AS post_counter, MAX(p.id) AS last_post_id
+                 FROM {$this->tables->posts} AS p
+                 INNER JOIN {$this->tables->topics} AS t ON p.parent_id = t.id
+                 WHERE t.approved = 1
+                 GROUP BY t.parent_id;"
+            );
+            if (!is_array($this->forum_post_stats_raw)) {
+                $this->forum_post_stats_raw = array();
+            }
+        }
+        return $this->forum_post_stats_raw;
+    }
+
     public $post_counters_cache = null;
     public function get_post_counters() {
         // If the cache is not set yet, create it.
@@ -1292,8 +1701,15 @@ class AsgarosForum {
 			// Initialize array.
 			$this->post_counters_cache = array();
 
-            // Get all post-counters of each forum first.
-            $post_counters = $this->db->get_results("SELECT t.parent_id AS forum_id, COUNT(*) AS post_counter FROM {$this->tables->posts} AS p, {$this->tables->topics} AS t WHERE p.parent_id = t.id AND t.approved = 1 GROUP BY t.parent_id;");
+            // Reuse combined forum post statistics query instead of scanning posts x topics twice.
+            $raw           = $this->get_forum_post_stats_raw();
+            $post_counters = array();
+            foreach ($raw as $row) {
+                $item               = new stdClass();
+                $item->forum_id     = $row->forum_id;
+                $item->post_counter = $row->post_counter;
+                $post_counters[]    = $item;
+            }
 			$post_counters = apply_filters('asgarosforum_overwrite_post_counter_cache', $post_counters);
 
             // Assign post-counter for each forum.
@@ -1330,6 +1746,11 @@ class AsgarosForum {
     }
 
     public function get_forum_post_counter($forum_id) {
+        $fid = (int) $forum_id;
+        if ($this->post_counters_cache === null && array_key_exists($fid, $this->scoped_post_counters)) {
+            return (int) $this->scoped_post_counters[$fid];
+        }
+
         $counters = $this->get_post_counters();
 
         if (isset($counters[$forum_id])) {
@@ -1341,12 +1762,22 @@ class AsgarosForum {
 
     public function get_forums($id = false, $parent_forum = 0, $output_type = OBJECT) {
         if ($id) {
+            if ($output_type === OBJECT) {
+                $this->ensure_forums_loaded();
+                $key = ((int) $id).':'.((int) $parent_forum);
+                return isset($this->forums_by_key_cache[$key]) ? $this->forums_by_key_cache[$key] : array();
+            }
             $query_count_subforums = "SELECT COUNT(*) FROM {$this->tables->forums} WHERE parent_forum = f.id";
             return $this->db->get_results($this->db->prepare("SELECT f.*, ({$query_count_subforums}) AS count_subforums FROM {$this->tables->forums} AS f WHERE f.parent_id = %d AND f.parent_forum = %d ORDER BY f.sort ASC;", $id, $parent_forum), $output_type);
         }
     }
 
 	public function get_subforums($forum_id, $output_type = OBJECT) {
+        if ($output_type === OBJECT) {
+            $this->ensure_forums_loaded();
+            $fid = (int) $forum_id;
+            return isset($this->subforums_by_parent[$fid]) ? $this->subforums_by_parent[$fid] : array();
+        }
         return $this->db->get_results($this->db->prepare("SELECT * FROM {$this->tables->forums} WHERE parent_forum = %d ORDER BY sort ASC;", $forum_id), $output_type);
     }
 
@@ -1365,12 +1796,53 @@ class AsgarosForum {
         $end   = $this->options['posts_per_page'];
 
         $order   = apply_filters('asgarosforum_filter_get_posts_order', 'p1.id ASC');
-        $results = $this->db->get_results($this->db->prepare("SELECT p1.id, p1.text, p1.date, p1.date_edit, p1.author_id, p1.author_edit, (SELECT COUNT(*) FROM {$this->tables->posts} AS p2 WHERE p2.author_id = p1.author_id) AS author_posts, p1.uploads FROM {$this->tables->posts} AS p1 WHERE p1.parent_id = %d ORDER BY {$order} LIMIT %d, %d;", $this->current_topic, $start, $end));
+        $results = $this->db->get_results($this->db->prepare("SELECT p1.id, p1.text, p1.date, p1.date_edit, p1.author_id, p1.author_edit, p1.uploads FROM {$this->tables->posts} AS p1 WHERE p1.parent_id = %d ORDER BY {$order} LIMIT %d, %d;", $this->current_topic, $start, $end));
+
+        // Batch-fetch author post counts in 1 grouped query instead of a per-row correlated subquery.
+        if (!empty($results)) {
+            $author_ids = array();
+            foreach ($results as $row) {
+                $aid              = (int) $row->author_id;
+                $author_ids[$aid] = $aid;
+            }
+            $counts = array();
+            if (!empty($author_ids)) {
+                $count_rows = $this->db->get_results("SELECT author_id, COUNT(*) AS cnt FROM {$this->tables->posts} WHERE author_id IN (".implode(',', $author_ids).') GROUP BY author_id;');
+                if (!empty($count_rows)) {
+                    foreach ($count_rows as $cr) {
+                        $counts[(int) $cr->author_id] = (int) $cr->cnt;
+                    }
+                }
+            }
+            foreach ($results as $row) {
+                $aid               = (int) $row->author_id;
+                $row->author_posts = isset($counts[$aid]) ? $counts[$aid] : 0;
+            }
+        }
+
         $results = apply_filters('asgarosforum_filter_get_posts', $results);
         return $results;
     }
 
     private $is_first_post_cache = array();
+    public function prime_first_posts(array $topic_ids) {
+        $missing = array();
+        foreach ($topic_ids as $tid) {
+            $tid = (int) $tid;
+            if ($tid > 0 && empty($this->is_first_post_cache[$tid])) {
+                $missing[$tid] = $tid;
+            }
+        }
+        if (empty($missing)) {
+            return;
+        }
+        $rows = $this->db->get_results("SELECT parent_id, MIN(id) AS first_id FROM {$this->tables->posts} WHERE parent_id IN (".implode(',', $missing).') GROUP BY parent_id;');
+        if (!empty($rows)) {
+            foreach ($rows as $row) {
+                $this->is_first_post_cache[(int) $row->parent_id] = $row->first_id;
+            }
+        }
+    }
     public function is_first_post($post_id, $topic_id = false) {
         // When we dont know the topic-id, we need to figure it out.
         if (!$topic_id) {
@@ -1432,18 +1904,176 @@ class AsgarosForum {
         return $originalString;
     }
 
+    private $plain_username_cache = array();
+
+    public function prime_plain_usernames(array $user_ids) {
+        $missing = array();
+        foreach ($user_ids as $uid) {
+            $uid = (int) $uid;
+            if ($uid > 0 && !isset($this->plain_username_cache[$uid])) {
+                $cached = wp_cache_get($uid, 'users');
+                if ($cached && isset($cached->display_name)) {
+                    $this->plain_username_cache[$uid] = $cached->display_name;
+                } else {
+                    $missing[$uid] = $uid;
+                }
+            }
+        }
+
+        if (empty($missing)) {
+            return;
+        }
+
+        global $wpdb;
+        $rows = $wpdb->get_results("SELECT ID, display_name FROM {$wpdb->users} WHERE ID IN (".implode(',', $missing).');');
+        foreach ($missing as $uid) {
+            $this->plain_username_cache[$uid] = false;
+        }
+        if (!empty($rows)) {
+            foreach ($rows as $r) {
+                $this->plain_username_cache[(int) $r->ID] = $r->display_name;
+            }
+        }
+    }
+
+    // Batch-prime WP users + usermeta in 2 queries so WP_User::__construct() never triggers N+1 meta lookups.
+    public function prime_users_light(array $user_ids) {
+        $ids = array();
+        foreach ($user_ids as $uid) {
+            $uid = (int) $uid;
+            if ($uid > 0) {
+                $ids[$uid] = $uid;
+            }
+        }
+        if (empty($ids)) {
+            return;
+        }
+        $id_list = array_values($ids);
+        cache_users($id_list);
+        $slug_map = array();
+        foreach ($id_list as $uid) {
+            $cached = wp_cache_get($uid, 'users');
+            if ($cached) {
+                if (isset($cached->display_name)) {
+                    $this->plain_username_cache[$uid] = $cached->display_name;
+                }
+                if (!empty($cached->user_nicename)) {
+                    $slug_map[$uid] = $cached->user_nicename;
+                }
+            }
+        }
+        if (!empty($slug_map)) {
+            $this->rewrite->prime_slug_cache('profile', $slug_map);
+        }
+    }
+
     // TODO: Clean up the complete username logic ...
     public function get_plain_username($user_id) {
-        if ($user_id) {
-            $user = get_userdata($user_id);
+        $uid = (int) $user_id;
+        if ($uid) {
+            if (array_key_exists($uid, $this->plain_username_cache)) {
+                return ($this->plain_username_cache[$uid] !== false) ? $this->plain_username_cache[$uid] : __('Deleted user', 'asgaros-forum');
+            }
+
+            $user = get_userdata($uid);
 
             if ($user) {
+                $this->plain_username_cache[$uid] = $user->display_name;
                 return $user->display_name;
             } else {
+                $this->plain_username_cache[$uid] = false;
                 return __('Deleted user', 'asgaros-forum');
             }
         } else {
             return __('Guest', 'asgaros-forum');
+        }
+    }
+
+    private $light_user_cache  = array();
+    private $avatar_html_cache = array();
+
+    private function can_use_light_avatars() {
+        return !has_filter('pre_get_avatar_data')
+            && !has_filter('get_avatar_data')
+            && !has_filter('pre_get_avatar')
+            && !has_filter('get_avatar')
+            && !has_filter('get_avatar_url');
+    }
+
+    public function render_user_avatar($user_id, $size = 40) {
+        $uid = (int) $user_id;
+        $key = $uid.':'.((int) $size);
+        if (isset($this->avatar_html_cache[$key])) {
+            return $this->avatar_html_cache[$key];
+        }
+
+        $target = $user_id;
+        if ($uid > 0 && isset($this->light_user_cache[$uid]) && is_object($this->light_user_cache[$uid]) && !empty($this->light_user_cache[$uid]->user_email) && $this->can_use_light_avatars()) {
+            $target = $this->light_user_cache[$uid]->user_email;
+        }
+
+        $html = get_avatar($target, $size, '', '', array('force_display' => true));
+        $this->avatar_html_cache[$key] = $html;
+        return $html;
+    }
+
+    // Lightweight batch loader for username/avatar links: fetches only (ID, display_name, user_nicename, user_email)
+    // and optional role meta, avoiding loading all wp_usermeta rows on list/overview views.
+    public function prime_username_users(array $user_ids) {
+        if (has_filter('asgarosforum_filter_username')
+            || has_filter('asgarosforum_filter_profile_link')
+            || ($this->options['enable_avatars'] && !$this->can_use_light_avatars())) {
+            $this->prime_users_light($user_ids);
+            return;
+        }
+
+        $missing = array();
+        $all_ids = array();
+        foreach ($user_ids as $uid) {
+            $uid = (int) $uid;
+            if ($uid <= 0) {
+                continue;
+            }
+            $all_ids[$uid] = $uid;
+            if (!array_key_exists($uid, $this->light_user_cache)) {
+                $cached = wp_cache_get($uid, 'users');
+                if ($cached && isset($cached->display_name)) {
+                    $this->light_user_cache[$uid]    = $cached;
+                    $this->plain_username_cache[$uid] = $cached->display_name;
+                    if (!empty($cached->user_nicename)) {
+                        $this->rewrite->prime_slug_cache('profile', array($uid => $cached->user_nicename));
+                    }
+                } else {
+                    $missing[$uid] = $uid;
+                }
+            }
+        }
+
+        if (!empty($missing)) {
+            global $wpdb;
+            $rows = $wpdb->get_results("SELECT ID, display_name, user_nicename, user_email FROM {$wpdb->users} WHERE ID IN (".implode(',', $missing).');');
+            foreach ($missing as $uid) {
+                $this->light_user_cache[$uid]     = false;
+                $this->plain_username_cache[$uid] = false;
+            }
+            $slug_map = array();
+            if (!empty($rows)) {
+                foreach ($rows as $r) {
+                    $uid                              = (int) $r->ID;
+                    $this->light_user_cache[$uid]     = $r;
+                    $this->plain_username_cache[$uid] = $r->display_name;
+                    if (!empty($r->user_nicename)) {
+                        $slug_map[$uid] = $r->user_nicename;
+                    }
+                }
+            }
+            if (!empty($slug_map)) {
+                $this->rewrite->prime_slug_cache('profile', $slug_map);
+            }
+        }
+
+        if (!empty($all_ids) && $this->options['highlight_admin']) {
+            $this->permissions->preload_roles(array_values($all_ids));
         }
     }
 
@@ -1454,7 +2084,14 @@ class AsgarosForum {
     public function getUsername($user_id) {
         if ($user_id) {
             if (empty($this->cacheGetUsername[$user_id])) {
-                $user = get_userdata($user_id);
+                $uid = (int) $user_id;
+                if (array_key_exists($uid, $this->light_user_cache)
+                    && !has_filter('asgarosforum_filter_username')
+                    && !has_filter('asgarosforum_filter_profile_link')) {
+                    $user = $this->light_user_cache[$uid];
+                } else {
+                    $user = get_userdata($user_id);
+                }
 
                 if ($user) {
                     $this->cacheGetUsername[$user_id] = $this->renderUsername($user);
@@ -1474,16 +2111,23 @@ class AsgarosForum {
      */
     public function renderUsername($user, $custom_name = false) {
         // Add filter to change username
-        $user_name = apply_filters('asgarosforum_filter_username', $user->display_name, $user);
+        $user_name = has_filter('asgarosforum_filter_username')
+            ? apply_filters('asgarosforum_filter_username', $user->display_name, $user)
+            : $user->display_name;
 
         if ($custom_name) {
             $user_name = $custom_name;
         }
 
-        $renderedUserName = $user_name;
-
-		// Generate profile link.
-        $profile_link = $this->profile->getProfileLink($user);
+        // Generate profile link without forcing autoload of AsgarosForumProfile when no custom filter is attached.
+        if (!has_filter('asgarosforum_filter_profile_link')) {
+            $profile_link = false;
+            if ($this->options['enable_profiles'] && !(!is_user_logged_in() && $this->options['hide_profiles_from_guests'])) {
+                $profile_link = $this->get_link('profile', $user->ID, false, '', false);
+            }
+        } else {
+            $profile_link = $this->profile->getProfileLink($user);
+        }
 
 		if ($profile_link === false) {
 			$profile_link = '#';
@@ -1507,18 +2151,19 @@ class AsgarosForum {
     }
 
     private $lastpost_forum_cache = null;
+    private $lastpost_forum_rows_primed = false;
     public function lastpost_forum_cache() {
         if ($this->lastpost_forum_cache === null) {
 			// Initialize array.
 			$this->lastpost_forum_cache = array();
 
-            // Get all lastpost-elements of each forum first. Selection on topics is needed here because we only want posts of approved topics.
-            $lastpost_elements = $this->db->get_results("SELECT t.parent_id AS forum_id, MAX(p.id) AS id FROM {$this->tables->posts} AS p, {$this->tables->topics} AS t WHERE p.parent_id = t.id AND t.approved = 1 GROUP BY t.parent_id;");
+            // Reuse combined forum post statistics query instead of scanning posts x topics twice.
+            $lastpost_elements = $this->get_forum_post_stats_raw();
 
             // Assign lastpost-ids for each forum.
             if (!empty($lastpost_elements)) {
                 foreach ($lastpost_elements as $element) {
-                    $this->lastpost_forum_cache[$element->forum_id] = $element->id;
+                    $this->lastpost_forum_cache[$element->forum_id] = $element->last_post_id;
                 }
             }
 
@@ -1550,18 +2195,103 @@ class AsgarosForum {
     }
 
     private $get_lastpost_in_forum_cache = array();
-    public function get_lastpost_in_forum($forum_id) {
-        if (!isset($this->get_lastpost_in_forum_cache[$forum_id])) {
-            $this->lastpost_forum_cache();
 
-            if (isset($this->lastpost_forum_cache[$forum_id])) {
-                $this->get_lastpost_in_forum_cache[$forum_id] = $this->db->get_row("SELECT p.id, p.date, p.parent_id, p.author_id, t.name FROM {$this->tables->posts} AS p, {$this->tables->topics} AS t WHERE p.id = ".$this->lastpost_forum_cache[$forum_id].' AND t.id = p.parent_id;');
-            } else {
-                $this->get_lastpost_in_forum_cache[$forum_id] = false;
+    public function prime_forum_lastposts(array $forum_ids) {
+        if (empty($forum_ids)) {
+            return;
+        }
+
+        // Use scoped lastpost IDs when already primed for all requested forums, avoiding full-table scan.
+        $use_scoped = ($this->lastpost_forum_cache === null);
+        if ($use_scoped) {
+            foreach ($forum_ids as $fid) {
+                if (!array_key_exists((int) $fid, $this->scoped_lastpost_ids)) {
+                    $use_scoped = false;
+                    break;
+                }
             }
         }
 
-        return $this->get_lastpost_in_forum_cache[$forum_id];
+        if (!$use_scoped) {
+            $this->lastpost_forum_cache();
+        }
+        $lastpost_source = $use_scoped ? $this->scoped_lastpost_ids : $this->lastpost_forum_cache;
+
+        $post_ids    = array();
+        $target_fids = array();
+        foreach ($forum_ids as $fid) {
+            $fid = (int) $fid;
+            if (!isset($this->get_lastpost_in_forum_cache[$fid])) {
+                $target_fids[] = $fid;
+                if (isset($lastpost_source[$fid]) && (int) $lastpost_source[$fid] > 0) {
+                    $pid            = (int) $lastpost_source[$fid];
+                    $post_ids[$pid] = $pid;
+                }
+            }
+        }
+
+        if (empty($target_fids)) {
+            return;
+        }
+
+        $rows_by_pid = array();
+        if (!empty($post_ids)) {
+            $rows = $this->db->get_results(
+                "SELECT p.id, p.date, p.parent_id, p.author_id, t.name, t.slug
+                 FROM {$this->tables->posts} AS p
+                 INNER JOIN {$this->tables->topics} AS t ON t.id = p.parent_id
+                 WHERE p.id IN (".implode(',', $post_ids).');'
+            );
+
+            $topic_slugs = array();
+            $author_ids  = array();
+            $pos_pairs   = array();
+            if (!empty($rows)) {
+                foreach ($rows as $r) {
+                    $rows_by_pid[(int) $r->id] = $r;
+                    if (!empty($r->slug)) {
+                        $topic_slugs[(int) $r->parent_id] = $r->slug;
+                    }
+                    if (!empty($r->author_id)) {
+                        $author_ids[(int) $r->author_id] = (int) $r->author_id;
+                    }
+                    $pos_pairs[(int) $r->id] = (int) $r->parent_id;
+                }
+            }
+
+            if (!empty($topic_slugs)) {
+                $this->rewrite->prime_slug_cache('topic', $topic_slugs);
+            }
+            if (!empty($author_ids)) {
+                $this->prime_username_users(array_values($author_ids));
+            }
+            if (!empty($pos_pairs)) {
+                $this->rewrite->prime_lastpost_pages($pos_pairs);
+            }
+        }
+
+        foreach ($target_fids as $fid) {
+            $pid = isset($lastpost_source[$fid]) ? (int) $lastpost_source[$fid] : 0;
+            $this->get_lastpost_in_forum_cache[$fid] = ($pid > 0 && isset($rows_by_pid[$pid])) ? $rows_by_pid[$pid] : false;
+        }
+    }
+
+    public function get_lastpost_in_forum($forum_id) {
+        $fid = (int) $forum_id;
+        if (!isset($this->get_lastpost_in_forum_cache[$fid])) {
+            $this->lastpost_forum_cache();
+
+            if (!$this->lastpost_forum_rows_primed && $this->current_view === 'overview') {
+                $this->lastpost_forum_rows_primed = true;
+                $this->prime_forum_lastposts(array_keys($this->lastpost_forum_cache));
+            }
+
+            if (!isset($this->get_lastpost_in_forum_cache[$fid])) {
+                $this->prime_forum_lastposts(array($fid));
+            }
+        }
+
+        return $this->get_lastpost_in_forum_cache[$fid];
     }
 
     public function render_lastpost_in_forum($forum_id, $compact = false) {
@@ -1583,7 +2313,7 @@ class AsgarosForum {
             } else {
                 // Avatar
                 if ($this->options['enable_avatars']) {
-                    echo '<div class="forum-poster-avatar">'.get_avatar($lastpost->author_id, 40, '', '', array('force_display' => true)).'</div>';
+                    echo '<div class="forum-poster-avatar">'.$this->render_user_avatar($lastpost->author_id, 40).'</div>';
                 }
 
                 // Summary
@@ -1599,9 +2329,101 @@ class AsgarosForum {
         }
     }
 
+    public function prime_topic_list_caches(array $topics) {
+        if (empty($topics)) {
+            return;
+        }
+
+        $topic_ids       = array();
+        $topic_slugs     = array();
+        $author_ids      = array();
+        $known_last_pids = array();
+        $missing_tids    = array();
+        $answers_by_tid  = array();
+        $posts_per_page  = max(1, (int) $this->options['posts_per_page']);
+
+        foreach ($topics as $t) {
+            $tid         = (int) $t->id;
+            $topic_ids[] = $tid;
+            $this->prime_topic_state($tid, isset($t->sticky) ? $t->sticky : 0, isset($t->closed) ? $t->closed : 0);
+            if (!empty($t->slug)) {
+                $topic_slugs[$tid] = $t->slug;
+            }
+            if (!empty($t->author_id)) {
+                $author_ids[(int) $t->author_id] = (int) $t->author_id;
+            }
+            if (isset($t->answers)) {
+                $answers_by_tid[$tid] = (int) $t->answers;
+            }
+            if (empty($this->cache['get_lastpost_in_topic'][$tid])) {
+                if (!empty($t->last_post_id)) {
+                    $known_last_pids[(int) $t->last_post_id] = $tid;
+                } else {
+                    $missing_tids[$tid] = $tid;
+                }
+            }
+        }
+
+        if (!empty($topic_slugs)) {
+            $this->rewrite->prime_slug_cache('topic', $topic_slugs);
+        } else {
+            $this->rewrite->prime_slugs_from_db('topic', $topic_ids);
+        }
+
+        // Batch-fetch lastpost rows for all topics on this page in 1 query.
+        if (!empty($known_last_pids)) {
+            $rows = $this->db->get_results(
+                "SELECT id, date, author_id, parent_id FROM {$this->tables->posts} WHERE id IN (".implode(',', array_keys($known_last_pids)).');'
+            );
+            if (!empty($rows)) {
+                foreach ($rows as $row) {
+                    $tid = (int) $row->parent_id;
+                    $this->cache['get_lastpost_in_topic'][$tid] = $row;
+                    if (!empty($row->author_id)) {
+                        $author_ids[(int) $row->author_id] = (int) $row->author_id;
+                    }
+                    if (isset($answers_by_tid[$tid])) {
+                        $this->rewrite->set_post_page_cache($row->id, ceil(($answers_by_tid[$tid] + 1) / $posts_per_page));
+                    }
+                }
+            }
+        }
+
+        if (!empty($missing_tids)) {
+            $rows = $this->db->get_results(
+                "SELECT p.id, p.date, p.author_id, p.parent_id
+                 FROM {$this->tables->posts} AS p
+                 INNER JOIN (
+                     SELECT parent_id, MAX(id) AS max_id
+                     FROM {$this->tables->posts}
+                     WHERE parent_id IN (".implode(',', $missing_tids).")
+                     GROUP BY parent_id
+                 ) AS m ON p.id = m.max_id;"
+            );
+            if (!empty($rows)) {
+                foreach ($rows as $row) {
+                    $tid = (int) $row->parent_id;
+                    $this->cache['get_lastpost_in_topic'][$tid] = $row;
+                    if (!empty($row->author_id)) {
+                        $author_ids[(int) $row->author_id] = (int) $row->author_id;
+                    }
+                    if (isset($answers_by_tid[$tid])) {
+                        $this->rewrite->set_post_page_cache($row->id, ceil(($answers_by_tid[$tid] + 1) / $posts_per_page));
+                    }
+                }
+            }
+        }
+
+        $this->polls->prime_has_poll($topic_ids);
+
+        if (!empty($author_ids)) {
+            $this->prime_username_users(array_values($author_ids));
+        }
+    }
+
     public function get_lastpost_in_topic($topic_id) {
         if (empty($this->cache['get_lastpost_in_topic'][$topic_id])) {
-            $this->cache['get_lastpost_in_topic'][$topic_id] = $this->db->get_row("SELECT id, date, author_id, parent_id FROM {$this->tables->posts} WHERE parent_id = {$topic_id} ORDER BY id DESC LIMIT 1;");
+            $this->cache['get_lastpost_in_topic'][$topic_id] = $this->db->get_row($this->db->prepare("SELECT id, date, author_id, parent_id FROM {$this->tables->posts} WHERE parent_id = %d ORDER BY id DESC LIMIT 1;", $topic_id));
         }
 
         return $this->cache['get_lastpost_in_topic'][$topic_id];
@@ -1623,7 +2445,7 @@ class AsgarosForum {
             } else {
                 // Avatar
                 if ($this->options['enable_avatars']) {
-                    echo '<div class="topic-poster-avatar">'.get_avatar($lastpost->author_id, 40, '', '', array('force_display' => true)).'</div>';
+                    echo '<div class="topic-poster-avatar">'.$this->render_user_avatar($lastpost->author_id, 40).'</div>';
                 }
 
                 // Summary
@@ -1638,7 +2460,11 @@ class AsgarosForum {
     }
 
     public function get_topic_starter($topic_id) {
-        return $this->db->get_var($this->db->prepare("SELECT author_id FROM {$this->tables->topics} WHERE id = %d;", $topic_id));
+        $tid = (int) $topic_id;
+        if (!isset($this->topic_starter_cache[$tid])) {
+            $this->topic_starter_cache[$tid] = $this->db->get_var($this->db->prepare("SELECT author_id FROM {$this->tables->topics} WHERE id = %d;", $tid));
+        }
+        return $this->topic_starter_cache[$tid];
     }
 
     public function format_date($date, $full = true) {
@@ -1678,8 +2504,21 @@ class AsgarosForum {
         return $this->db->get_var("SELECT COUNT(*) FROM {$this->tables->topics} WHERE author_id = {$user_id};");
     }
 
+    private $user_post_count_cache = array();
+    public function clear_user_post_count_cache($user_id = 0) {
+        if ($user_id) {
+            unset($this->user_post_count_cache[(int) $user_id]);
+        } else {
+            $this->user_post_count_cache = array();
+        }
+    }
+
     public function countPostsByUser($userID) {
-        return $this->db->get_var("SELECT COUNT(*) FROM {$this->tables->posts} WHERE author_id = {$userID};");
+        $uid = (int) $userID;
+        if (!isset($this->user_post_count_cache[$uid])) {
+            $this->user_post_count_cache[$uid] = $this->db->get_var($this->db->prepare("SELECT COUNT(*) FROM {$this->tables->posts} WHERE author_id = %d;", $uid));
+        }
+        return $this->user_post_count_cache[$uid];
     }
 
     public function render_sticky_panel() {
@@ -1844,6 +2683,7 @@ class AsgarosForum {
         return $menu;
     }
 
+    private $delete_post_nonce_cache = null;
     // Generate post menu.
     public function show_post_menu($post_id, $author_id, $counter, $post_date) {
         $menu = '';
@@ -1854,11 +2694,14 @@ class AsgarosForum {
                 $current_user_id = get_current_user_id();
 
                 if ($this->permissions->can_delete_post($current_user_id, $post_id, $author_id, $post_date) && ($counter > 1 || $this->current_page >= 1)) {
+                    if ($this->delete_post_nonce_cache === null) {
+                        $this->delete_post_nonce_cache = wp_create_nonce('asgaros_forum_delete_post');
+                    }
                     // Delete button.
                     $delete_post_link = $this->get_link('topic', $this->current_topic, array(
 						'post'        => $post_id,
 						'remove_post' => 1,
-						'_wpnonce'    => wp_create_nonce('asgaros_forum_delete_post'),
+						'_wpnonce'    => $this->delete_post_nonce_cache,
 					));
 
                     $menu     .= '<a class="delete-forum-post" onclick="return confirm(\''.__('Are you sure you want to remove this?', 'asgaros-forum').'\');" href="'.$delete_post_link.'">';
@@ -1918,15 +2761,68 @@ class AsgarosForum {
                  * );
                  */
 
-                $menu_entries                 = array();
-                $menu_entries['home']         = $this->homeLink();
-                $menu_entries['profile']      = $this->profile->myProfileLink();
-                $menu_entries['memberslist']  = $this->memberslist->show_memberslist_link();
-                $menu_entries['subscription'] = $this->notifications->show_subscription_overview_link();
-                $menu_entries['activity']     = $this->activity->show_activity_link();
-                $menu_entries['login']        = $this->showLoginLink();
-                $menu_entries['register']     = $this->showRegisterLink();
-                $menu_entries['logout']       = $this->showLogoutLink();
+                $menu_entries         = array();
+                $menu_entries['home'] = $this->homeLink();
+
+                // Build standard header menu links directly without eagerly autoloading view-specific subsystems.
+                $profile_entry = null;
+                if ($this->options['enable_profiles'] && is_user_logged_in()) {
+                    $current_user_obj = wp_get_current_user();
+                    if (has_filter('asgarosforum_filter_profile_link')) {
+                        $profile_url = $this->profile->getProfileLink($current_user_obj);
+                    } else {
+                        $profile_url = $this->get_link('profile', $current_user_obj->ID, false, '', false);
+                    }
+                    $profile_entry = array(
+                        'menu_class'        => 'profile-link',
+                        'menu_link_text'    => esc_html__('Profile', 'asgaros-forum'),
+                        'menu_url'          => $profile_url,
+                        'menu_login_status' => 1,
+                        'menu_new_tab'      => false,
+                    );
+                }
+                $menu_entries['profile'] = $profile_entry;
+
+                $members_entry = null;
+                if ($this->options['enable_memberslist']) {
+                    $members_link  = apply_filters('asgarosforum_filter_members_link', $this->get_link('members'));
+                    $members_entry = array(
+                        'menu_class'        => 'members-link',
+                        'menu_link_text'    => esc_html__('Members', 'asgaros-forum'),
+                        'menu_url'          => $members_link,
+                        'menu_login_status' => $this->options['memberslist_loggedin_only'] ? 1 : 0,
+                        'menu_new_tab'      => false,
+                    );
+                }
+                $menu_entries['memberslist'] = $members_entry;
+
+                $subscription_entry = null;
+                if ($this->options['allow_subscriptions']) {
+                    $subscription_entry = array(
+                        'menu_class'        => 'subscriptions-link',
+                        'menu_link_text'    => esc_html__('Subscriptions', 'asgaros-forum'),
+                        'menu_url'          => $this->get_link('subscriptions'),
+                        'menu_login_status' => 1,
+                        'menu_new_tab'      => false,
+                    );
+                }
+                $menu_entries['subscription'] = $subscription_entry;
+
+                $activity_entry = null;
+                if ($this->options['enable_activity']) {
+                    $activity_entry = array(
+                        'menu_class'        => 'activity-link',
+                        'menu_link_text'    => esc_html__('Activity', 'asgaros-forum'),
+                        'menu_url'          => $this->get_link('activity'),
+                        'menu_login_status' => 0,
+                        'menu_new_tab'      => false,
+                    );
+                }
+                $menu_entries['activity'] = $activity_entry;
+
+                $menu_entries['login']    = $this->showLoginLink();
+                $menu_entries['register'] = $this->showRegisterLink();
+                $menu_entries['logout']   = $this->showLogoutLink();
 
                 // Apply filter to menu entries
                 $menu_entries = apply_filters('asgarosforum_filter_header_menu', $menu_entries);
@@ -1935,7 +2831,27 @@ class AsgarosForum {
                 do_action('asgarosforum_custom_header_menu');
             echo '</div>';
 
-            $this->search->show_search_input();
+            if ($this->options['enable_search'] && $this->current_view !== 'search') {
+                if (isset($this->lazy_subsystems['search'])) {
+                    $this->search->show_search_input();
+                } else {
+                    $search_url = $this->get_link('search', false, false, '', false);
+                    $kw         = (isset($_GET['keywords']) && is_string($_GET['keywords'])) ? sanitize_text_field(wp_unslash($_GET['keywords'])) : '';
+                    echo '<div id="forum-search">';
+                    echo '<form method="get" action="'.esc_url($search_url).'">';
+                    wp_parse_str((string) wp_parse_url($search_url, PHP_URL_QUERY), $search_query);
+                    foreach (array('view', 'p', 'page_id') as $qfield) {
+                        if (isset($search_query[$qfield])) {
+                            echo '<input name="'.esc_attr($qfield).'" type="hidden" value="'.esc_attr($search_query[$qfield]).'">';
+                        }
+                    }
+                    echo '<button class="search-icon" type="submit" aria-label="'.esc_attr__('Search forum', 'asgaros-forum').'"><span class="fas fa-search" aria-hidden="true"></span></button>';
+                    echo '<input name="keywords" type="search" maxlength="200" aria-label="'.esc_attr__('Keywords', 'asgaros-forum').'" placeholder="'.esc_attr__('Search …', 'asgaros-forum').'" value="'.esc_attr($kw).'">';
+                    echo '</form>';
+                    echo '<a href="'.esc_url($search_url).'">'.esc_html__('Filters', 'asgaros-forum').'</a>';
+                    echo '</div>';
+                }
+            }
 
             echo '<div class="clear"></div>';
         echo '</div>';
@@ -2073,15 +2989,41 @@ class AsgarosForum {
         // Continue ...
         do_action('asgarosforum_before_delete_topic', $topic_id);
 
-        // Delete posts.
-        $posts = $this->db->get_col($this->db->prepare("SELECT id FROM {$this->tables->posts} WHERE parent_id = %d;", $topic_id));
-        foreach ($posts as $post) {
-            $this->remove_post($post, false);
+        // Delete posts (batch when no per-post delete hooks are registered).
+        if (!has_action('asgarosforum_before_delete_post') && !has_action('asgarosforum_after_delete_post')) {
+            $post_rows = $this->db->get_results($this->db->prepare("SELECT id, uploads FROM {$this->tables->posts} WHERE parent_id = %d;", $topic_id));
+            if (!empty($post_rows)) {
+                $post_ids = array();
+                foreach ($post_rows as $pr) {
+                    $pid        = (int) $pr->id;
+                    $post_ids[] = $pid;
+                    if (!empty($pr->uploads)) {
+                        $this->uploads->delete_post_files($pid);
+                    }
+                }
+                $ids_sql = implode(',', $post_ids);
+                $this->db->query("DELETE FROM {$this->tables->reports} WHERE post_id IN ({$ids_sql});");
+                $this->db->query("DELETE FROM {$this->tables->reactions} WHERE post_id IN ({$ids_sql});");
+                $this->db->delete($this->tables->posts, array('parent_id' => $topic_id), array('%d'));
+            }
+        } else {
+            $posts = $this->db->get_col($this->db->prepare("SELECT id FROM {$this->tables->posts} WHERE parent_id = %d;", $topic_id));
+            foreach ($posts as $post) {
+                $this->remove_post($post, false);
+            }
+        }
+
+        // Ensure poll cleanup hook is attached when polls are enabled.
+        if ($this->options['enable_polls']) {
+            $this->polls;
         }
 
         // Delete topic.
         $this->db->delete($this->tables->topics, array('id' => $topic_id), array('%d'));
         $this->notifications->remove_all_topic_subscriptions($topic_id);
+        $this->content->clear_first_post_cache($topic_id);
+        $this->clear_user_post_count_cache();
+        unset($this->cache['get_lastpost_in_topic'][$topic_id]);
 
         do_action('asgarosforum_after_delete_topic', $topic_id);
 
@@ -2133,6 +3075,7 @@ class AsgarosForum {
         $this->reports->remove_report($post_id, false);
         $this->reactions->remove_all_reactions($post_id);
         $this->db->delete($this->tables->posts, array('id' => $post_id), array('%d'));
+        $this->clear_user_post_count_cache();
         do_action('asgarosforum_after_delete_post', $post_id);
     }
 
@@ -2170,37 +3113,51 @@ class AsgarosForum {
         }
     }
 
-    public function is_topic_sticky($topic_id) {
-        $status = $this->db->get_var("SELECT sticky FROM {$this->tables->topics} WHERE id = {$topic_id};");
-
-        if ((int) $status > 0) {
-            return true;
-        } else {
-            return false;
-        }
-    }
-
+    private $is_topic_sticky_cache = array();
     private $is_topic_closed_cache = array();
-    public function is_topic_closed($topic_id) {
-        if (!isset($this->is_topic_closed_cache[$topic_id])) {
-            $status = $this->db->get_var("SELECT closed FROM {$this->tables->topics} WHERE id = {$topic_id};");
 
-            if ((int) $status === 1) {
-                $this->is_topic_closed_cache[$topic_id] = true;
-            } else {
-                $this->is_topic_closed_cache[$topic_id] = false;
-            }
+    public function prime_topic_state($topic_id, $sticky, $closed) {
+        $tid = (int) $topic_id;
+        if ($tid > 0) {
+            $this->is_topic_sticky_cache[$tid] = ((int) $sticky > 0);
+            $this->is_topic_closed_cache[$tid] = ((int) $closed === 1);
         }
-
-        return $this->is_topic_closed_cache[$topic_id];
     }
 
+    public function is_topic_sticky($topic_id) {
+        $tid = (int) $topic_id;
+        if (!isset($this->is_topic_sticky_cache[$tid])) {
+            $status                            = $this->db->get_var($this->db->prepare("SELECT sticky FROM {$this->tables->topics} WHERE id = %d;", $tid));
+            $this->is_topic_sticky_cache[$tid] = ((int) $status > 0);
+        }
+
+        return $this->is_topic_sticky_cache[$tid];
+    }
+
+    public function is_topic_closed($topic_id) {
+        $tid = (int) $topic_id;
+        if (!isset($this->is_topic_closed_cache[$tid])) {
+            $status                            = $this->db->get_var($this->db->prepare("SELECT closed FROM {$this->tables->topics} WHERE id = %d;", $tid));
+            $this->is_topic_closed_cache[$tid] = ((int) $status === 1);
+        }
+
+        return $this->is_topic_closed_cache[$tid];
+    }
+
+    private $forum_status_cache = array();
     // Returns TRUE if the forum is opened or the user has at least moderator rights.
     public function forumIsOpen() {
         if (!$this->permissions->isModerator('current')) {
-            $status = $this->db->get_var($this->db->prepare("SELECT forum_status FROM {$this->tables->forums} WHERE id = %d;", $this->current_forum));
+            $fid = (int) $this->current_forum;
+            if (!isset($this->forum_status_cache[$fid])) {
+                if (isset($this->forums_by_id_cache[$fid])) {
+                    $this->forum_status_cache[$fid] = $this->forums_by_id_cache[$fid]->forum_status;
+                } else {
+                    $this->forum_status_cache[$fid] = $this->db->get_var($this->db->prepare("SELECT forum_status FROM {$this->tables->forums} WHERE id = %d;", $fid));
+                }
+            }
 
-            if ($status == 'closed') {
+            if ($this->forum_status_cache[$fid] == 'closed') {
                 return false;
             }
         }
@@ -2225,16 +3182,25 @@ class AsgarosForum {
             $query   = '';
             $results = false;
 
-            // Build the query.
+            // Build the query (also fetch metadata to prime downstream caches in 1 round-trip).
             switch ($contentType) {
                 case 'post':
-                    $query = "SELECT f.parent_id AS current_category, f.id AS current_forum, f.name AS current_forum_name, f.parent_forum AS parent_forum, pf.name AS parent_forum_name, t.id AS current_topic, t.name AS current_topic_name, p.id AS current_post, p.text AS current_description FROM {$this->tables->forums} AS f LEFT JOIN {$this->tables->forums} AS pf ON (pf.id = f.parent_forum) LEFT JOIN {$this->tables->topics} AS t ON (f.id = t.parent_id) LEFT JOIN {$this->tables->posts} AS p ON (t.id = p.parent_id) WHERE p.id = {$id};";
+                    $query = $this->db->prepare(
+                        "SELECT f.parent_id AS current_category, f.id AS current_forum, f.name AS current_forum_name, f.slug AS current_forum_slug, f.forum_status AS current_forum_status, f.parent_forum AS parent_forum, pf.name AS parent_forum_name, pf.slug AS parent_forum_slug, t.id AS current_topic, t.name AS current_topic_name, t.slug AS current_topic_slug, t.author_id AS current_topic_author, t.sticky AS current_topic_sticky, t.closed AS current_topic_closed, t.approved AS current_topic_approved, p.id AS current_post, SUBSTR(p.text, 1, 500) AS current_description FROM {$this->tables->forums} AS f LEFT JOIN {$this->tables->forums} AS pf ON (pf.id = f.parent_forum) LEFT JOIN {$this->tables->topics} AS t ON (f.id = t.parent_id) LEFT JOIN {$this->tables->posts} AS p ON (t.id = p.parent_id) WHERE p.id = %d;",
+                        $id
+                    );
                     break;
                 case 'topic':
-                    $query = "SELECT f.parent_id AS current_category, f.id AS current_forum, f.name AS current_forum_name, f.parent_forum AS parent_forum, pf.name AS parent_forum_name, t.id AS current_topic, t.name AS current_topic_name, (SELECT td.text FROM {$this->tables->posts} AS td WHERE td.parent_id = t.id ORDER BY td.id ASC LIMIT 1) AS current_description FROM {$this->tables->forums} AS f LEFT JOIN {$this->tables->forums} AS pf ON (pf.id = f.parent_forum) LEFT JOIN {$this->tables->topics} AS t ON (f.id = t.parent_id) WHERE t.id = {$id};";
+                    $query = $this->db->prepare(
+                        "SELECT f.parent_id AS current_category, f.id AS current_forum, f.name AS current_forum_name, f.slug AS current_forum_slug, f.forum_status AS current_forum_status, f.parent_forum AS parent_forum, pf.name AS parent_forum_name, pf.slug AS parent_forum_slug, t.id AS current_topic, t.name AS current_topic_name, t.slug AS current_topic_slug, t.author_id AS current_topic_author, t.sticky AS current_topic_sticky, t.closed AS current_topic_closed, t.approved AS current_topic_approved, (SELECT SUBSTR(td.text, 1, 500) FROM {$this->tables->posts} AS td WHERE td.parent_id = t.id ORDER BY td.id ASC LIMIT 1) AS current_description FROM {$this->tables->forums} AS f LEFT JOIN {$this->tables->forums} AS pf ON (pf.id = f.parent_forum) LEFT JOIN {$this->tables->topics} AS t ON (f.id = t.parent_id) WHERE t.id = %d;",
+                        $id
+                    );
                     break;
                 case 'forum':
-                    $query = "SELECT f.parent_id AS current_category, f.id AS current_forum, f.name AS current_forum_name, f.parent_forum AS parent_forum, pf.name AS parent_forum_name, f.description AS current_description FROM {$this->tables->forums} AS f LEFT JOIN {$this->tables->forums} AS pf ON (pf.id = f.parent_forum) WHERE f.id = {$id};";
+                    $query = $this->db->prepare(
+                        "SELECT f.parent_id AS current_category, f.id AS current_forum, f.name AS current_forum_name, f.slug AS current_forum_slug, f.forum_status AS current_forum_status, f.parent_forum AS parent_forum, pf.name AS parent_forum_name, pf.slug AS parent_forum_slug, f.description AS current_description FROM {$this->tables->forums} AS f LEFT JOIN {$this->tables->forums} AS pf ON (pf.id = f.parent_forum) WHERE f.id = %d;",
+                        $id
+                    );
                     break;
             }
 
@@ -2255,12 +3221,38 @@ class AsgarosForum {
                     $this->parent_forum_name  = $results->parent_forum_name;
                     $this->current_forum      = $results->current_forum;
                     $this->current_forum_name = $results->current_forum_name;
+
+                    if (isset($results->current_forum_status)) {
+                        $this->forum_status_cache[(int) $results->current_forum] = $results->current_forum_status;
+                    }
+                    $forum_slugs = array();
+                    if (!empty($results->current_forum_slug)) {
+                        $forum_slugs[(int) $results->current_forum] = $results->current_forum_slug;
+                    }
+                    if (!empty($results->parent_forum) && !empty($results->parent_forum_slug)) {
+                        $forum_slugs[(int) $results->parent_forum] = $results->parent_forum_slug;
+                    }
+                    if (!empty($forum_slugs)) {
+                        $this->rewrite->prime_slug_cache('forum', $forum_slugs);
+                    }
                 }
 
                 $this->current_topic      = ($contentType === 'post' || $contentType === 'topic') ? $results->current_topic : false;
                 $this->current_topic_name = ($contentType === 'post' || $contentType === 'topic') ? $results->current_topic_name : false;
                 $this->current_post       = ($contentType === 'post') ? $results->current_post : false;
-                $this->parents_set        = true;
+
+                if ($this->current_topic) {
+                    $tid = (int) $this->current_topic;
+                    $this->current_topic_slug        = isset($results->current_topic_slug) ? $results->current_topic_slug : '';
+                    $this->topic_starter_cache[$tid] = $results->current_topic_author;
+                    $this->prime_topic_state($tid, $results->current_topic_sticky, $results->current_topic_closed);
+                    $this->approval->prime_topic_approved($tid, $results->current_topic_approved);
+                    if (!empty($this->current_topic_slug)) {
+                        $this->rewrite->prime_slug_cache('topic', array($tid => $this->current_topic_slug));
+                    }
+                }
+
+                $this->parents_set = true;
                 return;
             }
         }
@@ -2503,6 +3495,7 @@ class AsgarosForum {
         }
     }
 
+    private $signature_cache = array();
     // Tries to get the signature for a given user.
     public function get_signature($user_id) {
         // Ensure signatures are enabled.
@@ -2510,13 +3503,19 @@ class AsgarosForum {
             return false;
         }
 
+        $uid = (int) $user_id;
+        if (array_key_exists($uid, $this->signature_cache)) {
+            return $this->signature_cache[$uid];
+        }
+
         // Ensure that the user has the permission to use a signature.
-        if (!$this->permissions->can_use_signature($user_id)) {
+        if (!$this->permissions->can_use_signature($uid)) {
+            $this->signature_cache[$uid] = false;
             return false;
         }
 
         // Try to get signature.
-        $signature = get_user_meta($user_id, 'asgarosforum_signature', true);
+        $signature = get_user_meta($uid, 'asgarosforum_signature', true);
 
         // Prepare signature based on settings.
         if ($this->options['signatures_html_allowed']) {
@@ -2533,9 +3532,11 @@ class AsgarosForum {
 
         // Ensure signature is not empty.
         if (empty($signature)) {
+            $this->signature_cache[$uid] = false;
             return false;
         }
 
+        $this->signature_cache[$uid] = $signature;
         return $signature;
     }
 

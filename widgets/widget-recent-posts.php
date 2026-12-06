@@ -64,6 +64,10 @@ class AsgarosForumRecentPosts_Widget extends WP_Widget {
         // Generate stringified list of available forums.
         $available_forums = implode(',', $available_forums);
 
+        // Get options before querying so we skip fetching longtext post bodies when excerpts are disabled.
+        $show_avatar  = isset($instance['show_avatar']) ? $instance['show_avatar'] : true;
+        $show_excerpt = isset($instance['show_excerpt']) ? $instance['show_excerpt'] : false;
+
         // Try to get forum posts.
         $number = empty($instance['number']) ? 3 : absint($instance['number']);
         $group  = isset($instance['group_by_topic']) ? $instance['group_by_topic'] : true;
@@ -71,9 +75,29 @@ class AsgarosForumRecentPosts_Widget extends WP_Widget {
         $post_ids = array();
 
         if ($group) {
-            $post_ids = $this->asgarosforum->db->get_col("SELECT MAX(p.id) AS id FROM {$this->asgarosforum->tables->posts} AS p LEFT JOIN {$this->asgarosforum->tables->topics} AS t ON (t.id = p.parent_id) WHERE p.forum_id IN({$available_forums}) AND t.approved = 1 GROUP BY p.parent_id ORDER BY MAX(p.id) DESC LIMIT {$number};");
+            // Fast path: scan a bounded window of newest posts in PK order before falling back to full GROUP BY.
+            $window      = max(100, $number * 25);
+            $recent_rows = $this->asgarosforum->db->get_results(
+                "SELECT p.id, p.parent_id FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON (t.id = p.parent_id) WHERE p.forum_id IN({$available_forums}) AND t.approved = 1 ORDER BY p.id DESC LIMIT {$window};"
+            );
+            $seen_topics = array();
+            if (!empty($recent_rows)) {
+                foreach ($recent_rows as $rr) {
+                    $tid = (int) $rr->parent_id;
+                    if (!isset($seen_topics[$tid])) {
+                        $seen_topics[$tid] = true;
+                        $post_ids[]        = (int) $rr->id;
+                        if (count($post_ids) >= $number) {
+                            break;
+                        }
+                    }
+                }
+            }
+            if (count($post_ids) < $number && count($recent_rows) === $window) {
+                $post_ids = $this->asgarosforum->db->get_col("SELECT MAX(p.id) AS id FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON (t.id = p.parent_id) WHERE p.forum_id IN({$available_forums}) AND t.approved = 1 GROUP BY p.parent_id ORDER BY MAX(p.id) DESC LIMIT {$number};");
+            }
         } else {
-            $post_ids = $this->asgarosforum->db->get_col("SELECT p.id FROM {$this->asgarosforum->tables->posts} AS p LEFT JOIN {$this->asgarosforum->tables->topics} AS t ON (t.id = p.parent_id) WHERE p.forum_id IN({$available_forums}) AND t.approved = 1 ORDER BY p.id DESC LIMIT {$number};");
+            $post_ids = $this->asgarosforum->db->get_col("SELECT p.id FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON (t.id = p.parent_id) WHERE p.forum_id IN({$available_forums}) AND t.approved = 1 ORDER BY p.id DESC LIMIT {$number};");
         }
 
         // Ensure that there are forum posts available.
@@ -83,15 +107,31 @@ class AsgarosForumRecentPosts_Widget extends WP_Widget {
             return;
         }
 
-        // Generate stringified list of available forums.
-        $post_ids = implode(',', $post_ids);
+        // Generate stringified list of available posts.
+        $post_ids = implode(',', array_map('intval', $post_ids));
 
         // Get post details.
-        $elements = $this->asgarosforum->db->get_results("SELECT p.id, p.text, p.date, p.parent_id, p.author_id, t.name, (SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = p.parent_id) AS post_counter FROM {$this->asgarosforum->tables->posts} AS p LEFT JOIN {$this->asgarosforum->tables->topics} AS t ON (t.id = p.parent_id) WHERE p.id IN ({$post_ids}) ORDER BY p.id DESC;");
+        $text_col = $show_excerpt ? 'p.text,' : "'' AS text,";
+        $elements = $this->asgarosforum->db->get_results("SELECT p.id, {$text_col} p.date, p.parent_id, p.author_id, t.name, t.slug AS topic_slug, (SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = p.parent_id) AS post_counter FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON (t.id = p.parent_id) WHERE p.id IN ({$post_ids}) ORDER BY p.id DESC;");
 
-        // Get options.
-        $show_avatar  = isset($instance['show_avatar']) ? $instance['show_avatar'] : true;
-        $show_excerpt = isset($instance['show_excerpt']) ? $instance['show_excerpt'] : false;
+        if (!empty($elements)) {
+            $topic_slugs = array();
+            $author_ids  = array();
+            foreach ($elements as $el) {
+                if (!empty($el->topic_slug)) {
+                    $topic_slugs[(int) $el->parent_id] = $el->topic_slug;
+                }
+                if (!empty($el->author_id)) {
+                    $author_ids[(int) $el->author_id] = (int) $el->author_id;
+                }
+            }
+            if (!empty($topic_slugs)) {
+                $this->asgarosforum->rewrite->prime_slug_cache('topic', $topic_slugs);
+            }
+            if (!empty($author_ids)) {
+                cache_users(array_values($author_ids));
+            }
+        }
 
         // Get custom values.
         $title_length   = apply_filters('asgarosforum_filter_widget_title_length', 33);

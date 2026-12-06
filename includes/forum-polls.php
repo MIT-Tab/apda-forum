@@ -355,13 +355,18 @@ class AsgarosForumPolls {
 
     // Checks if a given user voted for a specific poll.
     public function has_voted($user_id, $poll_id) {
-        $has_voted = $this->asgarosforum->db->get_var("SELECT COUNT(*) FROM {$this->asgarosforum->tables->polls_votes} WHERE poll_id = {$poll_id} AND user_id = {$user_id};");
-
-        if ($has_voted > 0) {
-            return true;
+        if (!$user_id || !$poll_id) {
+            return false;
         }
+        $has_voted = $this->asgarosforum->db->get_var(
+            $this->asgarosforum->db->prepare(
+                "SELECT 1 FROM {$this->asgarosforum->tables->polls_votes} WHERE poll_id = %d AND user_id = %d LIMIT 1;",
+                $poll_id,
+                $user_id
+            )
+        );
 
-        return false;
+        return ($has_voted !== null);
     }
 
     // Checks if an user can vote.
@@ -396,15 +401,10 @@ class AsgarosForumPolls {
         // Get id of the current user.
         $user_id = get_current_user_id();
 
-        // Check if the current user can vote.
-        $can_vote = $this->can_vote($user_id, $poll->id);
-
-        // Check if results are visible.
-        $can_see_results = $this->asgarosforum->options['polls_results_visible'];
-
-        if ($this->has_voted($user_id, $poll->id)) {
-            $can_see_results = true;
-        }
+        // Check vote status once instead of querying twice.
+        $has_voted       = ($user_id !== 0) ? $this->has_voted($user_id, $poll->id) : false;
+        $can_vote        = ($user_id !== 0 && !$has_voted);
+        $can_see_results = ($this->asgarosforum->options['polls_results_visible'] || $has_voted);
 
         echo '<div id="poll-panel">';
         echo '<form method="post" action="'.esc_url($this->asgarosforum->get_link('topic', $topic_id)).'">';
@@ -479,43 +479,102 @@ class AsgarosForumPolls {
         echo '</div>';
     }
 
+    private $has_poll_cache = array();
+
+    public function prime_has_poll(array $topic_ids) {
+        if (!$this->asgarosforum->options['enable_polls'] || empty($topic_ids)) {
+            return;
+        }
+
+        $missing = array();
+        foreach ($topic_ids as $tid) {
+            $tid = (int) $tid;
+            if ($tid > 0 && !isset($this->has_poll_cache[$tid])) {
+                $missing[$tid]              = $tid;
+                $this->has_poll_cache[$tid] = false;
+            }
+        }
+
+        if (empty($missing)) {
+            return;
+        }
+
+        $found = $this->asgarosforum->db->get_col(
+            "SELECT id FROM {$this->asgarosforum->tables->polls} WHERE id IN (".implode(',', $missing).');'
+        );
+
+        if (!empty($found)) {
+            foreach ($found as $tid) {
+                $this->has_poll_cache[(int) $tid] = true;
+            }
+        }
+    }
+
     // Checks if a given topic has a poll.
     public function has_poll($topic_id) {
-        // Cancel if topic_id is not set.
-        if (!$topic_id) {
+        $tid = (int) $topic_id;
+        if (!$tid) {
             return false;
         }
 
-        // Try to get the poll for the given topic first.
-        $poll = $this->asgarosforum->db->get_row("SELECT * FROM {$this->asgarosforum->tables->polls} WHERE id = {$topic_id};");
-
-        // Cancel if there is no poll for the given topic.
-        if (!$poll) {
-            return false;
+        if (!isset($this->has_poll_cache[$tid])) {
+            $found                      = $this->asgarosforum->db->get_var($this->asgarosforum->db->prepare("SELECT 1 FROM {$this->asgarosforum->tables->polls} WHERE id = %d LIMIT 1;", $tid));
+            $this->has_poll_cache[$tid] = ($found !== null);
         }
 
-        // Otherwise return true.
-        return true;
+        return $this->has_poll_cache[$tid];
     }
 
     public function get_poll($topic_id) {
-        // Try to get the poll for the given topic first.
-        $poll = $this->asgarosforum->db->get_row("SELECT * FROM {$this->asgarosforum->tables->polls} WHERE id = {$topic_id};");
-
-        // Cancel if there is no poll for the given topic.
-        if (!$poll) {
+        $tid = (int) $topic_id;
+        if (isset($this->has_poll_cache[$tid]) && !$this->has_poll_cache[$tid]) {
             return false;
         }
 
-        // Get options and votes for the poll.
-        $poll->options = $this->asgarosforum->db->get_results("SELECT po.id, po.title, (SELECT COUNT(*) FROM {$this->asgarosforum->tables->polls_votes} AS pv WHERE pv.option_id = po.id) AS votes FROM {$this->asgarosforum->tables->polls_options} AS po WHERE po.poll_id = {$poll->id} ORDER BY po.id ASC;", 'OBJECT_K');
+        // Try to get the poll for the given topic first.
+        $poll = $this->asgarosforum->db->get_row($this->asgarosforum->db->prepare("SELECT * FROM {$this->asgarosforum->tables->polls} WHERE id = %d;", $tid));
 
-        // Get total votes.
-        $poll->total_votes = $this->asgarosforum->db->get_var("SELECT COUNT(*) FROM {$this->asgarosforum->tables->polls_votes} WHERE poll_id = {$poll->id};");
+        // Cancel if there is no poll for the given topic.
+        if (!$poll) {
+            $this->has_poll_cache[$tid] = false;
+            return false;
+        }
 
-        // Get total participants.
-        $participants             = $this->asgarosforum->db->get_results("SELECT user_id, COUNT(*) FROM {$this->asgarosforum->tables->polls_votes} WHERE poll_id = {$poll->id} GROUP BY user_id;");
-        $poll->total_participants = count($participants);
+        $this->has_poll_cache[$tid] = true;
+
+        // Get options and votes for the poll in a single indexed LEFT JOIN (uses PK prefix poll_id).
+        $poll->options = $this->asgarosforum->db->get_results(
+            $this->asgarosforum->db->prepare(
+                "SELECT po.id, po.title, COUNT(pv.user_id) AS votes
+                 FROM {$this->asgarosforum->tables->polls_options} AS po
+                 LEFT JOIN {$this->asgarosforum->tables->polls_votes} AS pv
+                   ON pv.poll_id = po.poll_id AND pv.option_id = po.id
+                 WHERE po.poll_id = %d
+                 GROUP BY po.id, po.title
+                 ORDER BY po.id ASC;",
+                $poll->id
+            ),
+            'OBJECT_K'
+        );
+
+        // Sum option votes in PHP instead of running a separate COUNT(*) query.
+        $total_votes = 0;
+        if (!empty($poll->options)) {
+            foreach ($poll->options as $opt) {
+                $total_votes += (int) $opt->votes;
+            }
+        }
+        $poll->total_votes = $total_votes;
+
+        // Get total distinct participants without transferring every voter row.
+        $poll->total_participants = ($total_votes > 0)
+            ? (int) $this->asgarosforum->db->get_var(
+                $this->asgarosforum->db->prepare(
+                    "SELECT COUNT(DISTINCT user_id) FROM {$this->asgarosforum->tables->polls_votes} WHERE poll_id = %d;",
+                    $poll->id
+                )
+            )
+            : 0;
 
         return $poll;
     }

@@ -64,9 +64,79 @@ class AsgarosForumRecentTopics_Widget extends WP_Widget {
         // Generate stringified list of available forums.
         $available_forums = implode(',', $available_forums);
 
-        // Try to get forum topics.
-		$number   = empty($instance['number']) ? 3 : absint($instance['number']);
-        $elements = $this->asgarosforum->db->get_results("SELECT p.id, p.text, p.date, p.parent_id, p.author_id, t.name, (SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = p.parent_id) AS post_counter FROM {$this->asgarosforum->tables->posts} AS p LEFT JOIN {$this->asgarosforum->tables->topics} AS t ON (t.id = p.parent_id) WHERE p.forum_id IN({$available_forums}) AND p.id IN (SELECT MAX(p_inner.id) FROM {$this->asgarosforum->tables->posts} AS p_inner GROUP BY p_inner.parent_id) AND t.approved = 1 ORDER BY t.id DESC LIMIT {$number};");
+        // Get options before querying so we skip fetching longtext post bodies when excerpts are disabled.
+        $show_avatar  = isset($instance['show_avatar']) ? $instance['show_avatar'] : true;
+        $show_excerpt = isset($instance['show_excerpt']) ? $instance['show_excerpt'] : false;
+
+        // Try to get the top N topics first using the topics index instead of scanning all posts.
+		$number = empty($instance['number']) ? 3 : absint($instance['number']);
+        $topics = $this->asgarosforum->db->get_results(
+            "SELECT id, name, slug FROM {$this->asgarosforum->tables->topics} WHERE parent_id IN ({$available_forums}) AND approved = 1 ORDER BY id DESC LIMIT {$number};"
+        );
+
+        $elements = array();
+        if (!empty($topics)) {
+            $topic_ids   = array();
+            $topic_map   = array();
+            $topic_slugs = array();
+            foreach ($topics as $t) {
+                $tid              = (int) $t->id;
+                $topic_ids[]      = $tid;
+                $topic_map[$tid]  = $t;
+                if (!empty($t->slug)) {
+                    $topic_slugs[$tid] = $t->slug;
+                }
+            }
+
+            $topic_ids_sql = implode(',', $topic_ids);
+            $stats_rows    = $this->asgarosforum->db->get_results(
+                "SELECT parent_id, MAX(id) AS last_post_id, COUNT(*) AS post_counter FROM {$this->asgarosforum->tables->posts} WHERE parent_id IN ({$topic_ids_sql}) GROUP BY parent_id;"
+            );
+
+            $last_post_ids = array();
+            $counts_by_tid = array();
+            if (!empty($stats_rows)) {
+                foreach ($stats_rows as $sr) {
+                    $last_post_ids[]               = (int) $sr->last_post_id;
+                    $counts_by_tid[(int) $sr->parent_id] = (int) $sr->post_counter;
+                }
+            }
+
+            if (!empty($last_post_ids)) {
+                $text_col  = $show_excerpt ? 'p.text,' : "'' AS text,";
+                $post_rows = $this->asgarosforum->db->get_results(
+                    "SELECT p.id, {$text_col} p.date, p.parent_id, p.author_id FROM {$this->asgarosforum->tables->posts} AS p WHERE p.id IN (".implode(',', $last_post_ids).');'
+                );
+
+                $posts_by_tid = array();
+                $author_ids   = array();
+                if (!empty($post_rows)) {
+                    foreach ($post_rows as $pr) {
+                        $posts_by_tid[(int) $pr->parent_id] = $pr;
+                        if (!empty($pr->author_id)) {
+                            $author_ids[(int) $pr->author_id] = (int) $pr->author_id;
+                        }
+                    }
+                }
+
+                foreach ($topics as $t) {
+                    $tid = (int) $t->id;
+                    if (isset($posts_by_tid[$tid])) {
+                        $el               = $posts_by_tid[$tid];
+                        $el->name         = $t->name;
+                        $el->post_counter = isset($counts_by_tid[$tid]) ? $counts_by_tid[$tid] : 1;
+                        $elements[]       = $el;
+                    }
+                }
+
+                if (!empty($topic_slugs)) {
+                    $this->asgarosforum->rewrite->prime_slug_cache('topic', $topic_slugs);
+                }
+                if (!empty($author_ids)) {
+                    cache_users(array_values($author_ids));
+                }
+            }
+        }
 
         // Ensure that there are forum topics available.
         if (empty($elements)) {
@@ -74,10 +144,6 @@ class AsgarosForumRecentTopics_Widget extends WP_Widget {
             $this->widget_output($args, $instance, $output);
             return;
         }
-
-        // Get options.
-        $show_avatar  = isset($instance['show_avatar']) ? $instance['show_avatar'] : true;
-        $show_excerpt = isset($instance['show_excerpt']) ? $instance['show_excerpt'] : false;
 
         // Get custom values.
         $title_length   = apply_filters('asgarosforum_filter_widget_title_length', 33);

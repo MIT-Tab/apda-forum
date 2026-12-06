@@ -23,13 +23,23 @@ class AsgarosForumAppearance {
 		'custom_css'                    => '',
 	);
 
+	private $initialized    = false;
+
 	public function __construct($asgarosForumObject) {
 		$this->asgarosforum = $asgarosForumObject;
 
-		add_action('init', array($this, 'initialize'));
+		if (did_action('init')) {
+			$this->initialize();
+		} else {
+			add_action('init', array($this, 'initialize'));
+		}
 	}
 
 	public function initialize() {
+		if ($this->initialized) {
+			return;
+		}
+		$this->initialized = true;
 		$this->load_options();
 
 		add_filter('mce_css', array($this, 'add_editor_css'));
@@ -47,6 +57,30 @@ class AsgarosForumAppearance {
 
 		// Reload options after saving them.
 		$this->load_options();
+
+		// Sync custom CSS file immediately on save instead of hashing on every page view.
+		$this->sync_custom_css_file();
+	}
+
+	private function sync_custom_css_file() {
+		$custom_css_path = $this->asgarosforum->plugin_path.'skin/custom.css';
+
+		if ($this->options != $this->options_default) {
+			$custom_css = $this->generate_custom_css();
+			if (!empty($custom_css)) {
+				$hash_new = md5($custom_css);
+				if ($this->asgarosforum->create_file($custom_css_path, $custom_css)) {
+					update_option('asgarosforum_appearance_css_hash', $hash_new, false);
+				} else {
+					delete_option('asgarosforum_appearance_css_hash');
+				}
+			}
+		} else {
+			if (file_exists($custom_css_path)) {
+				$this->asgarosforum->delete_file($custom_css_path);
+			}
+			delete_option('asgarosforum_appearance_css_hash');
+		}
 	}
 
 	public function set_header() {
@@ -129,63 +163,34 @@ class AsgarosForumAppearance {
 
 			// Only run custom CSS logic when the default appearance settings have been changed.
 			if ($this->options != $this->options_default) {
-				// Load the custom CSS definitions with the adjusted values first.
+				$stored_hash = get_option('asgarosforum_appearance_css_hash', '');
+				if (!empty($stored_hash) && is_file($custom_css_path)) {
+					wp_enqueue_style('af-custom-color', $this->asgarosforum->plugin_url.'skin/custom.css', array(), $stored_hash);
+					return;
+				}
+
+				// Fallback: generate and write custom CSS once (e.g. after plugin file replacement).
 				$custom_css = $this->generate_custom_css();
 
-				// Only continue when our custom CSS is not empty.
 				if (!empty($custom_css)) {
-					// Flag to decide if we need to load the custom CSS inline.
-					$inline = false;
-
-					// Generate hash of the custom CSS.
 					$hash_new = md5($custom_css);
+					$inline   = false;
 
-					// Check if a custom CSS file exists.
-					if (file_exists($custom_css_path) && filesize($custom_css_path)) {
-						// Try to read the current custom CSS file.
-						$current_css = $this->asgarosforum->read_file($custom_css_path);
-
-						// If we were not able to read the file, we have to load the CSS inline.
-						if (!$current_css) {
-							$inline = true;
-						} else {
-							// Generate hash of the current CSS.
-							$hash_current = md5($current_css);
-
-							// If the hash values are different, we have to update our custom CSS file.
-							if ($hash_new != $hash_current) {
-								$file_check = $this->asgarosforum->create_file($custom_css_path, $custom_css);
-
-								// If we were not able to update the file, we have to load the CSS inline.
-								if (!$file_check) {
-									$inline = true;
-								}
-							}
-						}
+					if (!$this->asgarosforum->create_file($custom_css_path, $custom_css)) {
+						$inline = true;
 					} else {
-						// The file does not exists so try to create it.
-						$file_check = $this->asgarosforum->create_file($custom_css_path, $custom_css);
-
-						// If we were not able to create the file, we have to load the CSS inline.
-						if (!$file_check) {
-							$inline = true;
-						}
+						update_option('asgarosforum_appearance_css_hash', $hash_new, false);
 					}
 
-					// Load CSS (inline or as a file).
 					if ($inline) {
-						// Remove special characters from inline CSS.
 						$custom_css = preg_replace('|[\r\n\t]+|', '', $custom_css);
-
-						// Load CSS inline.
 						wp_add_inline_style('af-style', $custom_css);
 					} else {
-						// Load CSS as file.
-						wp_enqueue_style('af-custom-color', $this->asgarosforum->plugin_url.'skin/custom.css', array(), $this->asgarosforum->version);
+						wp_enqueue_style('af-custom-color', $this->asgarosforum->plugin_url.'skin/custom.css', array(), $hash_new);
 					}
 				}
-			} else {
-				// Otherwise try to delete the custom CSS file.
+			} else if (is_file($custom_css_path)) {
+				// Only unlink if a stale custom CSS file actually exists.
 				$this->asgarosforum->delete_file($custom_css_path);
 			}
 		}

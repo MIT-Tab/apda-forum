@@ -9,6 +9,10 @@ class AsgarosForumApdaSiteAssets {
     private const MEMBER_ROLES = array('subscriber', 'private_side_viewer');
 
     private $forum;
+    private $members_group_loaded = false;
+    private $members_group = null;
+    private $can_manage_options = array();
+    private $controls_cache = array();
 
     public function __construct($forum) {
         $this->forum = $forum;
@@ -29,27 +33,41 @@ class AsgarosForumApdaSiteAssets {
     }
 
     public function render_permission_controls($user_id) {
-        if ($this->forum->current_view !== 'topic' || !$this->can_edit_author($user_id)) {
+        if ($this->forum->current_view !== 'topic') {
             return;
         }
 
-        $edit_url = get_edit_user_link($user_id);
-        if (!$edit_url) {
+        $current_uid = get_current_user_id();
+        if (!isset($this->can_manage_options[$current_uid])) {
+            $this->can_manage_options[$current_uid] = current_user_can('manage_options');
+        }
+        if (!$this->can_manage_options[$current_uid]) {
             return;
         }
 
-        echo '<a class="apda-edit-permissions" href="'.esc_url($edit_url).'" target="_blank" rel="noopener">'.esc_html__('Edit perms', 'asgaros-forum').'</a>';
-        if (!$this->can_grant_roles($user_id) || !$this->get_members_group()) {
-            return;
+        $uid       = (int) $user_id;
+        $cache_key = $current_uid.':'.$uid;
+        if (!isset($this->controls_cache[$cache_key])) {
+            $html = '';
+            if ($this->can_edit_author($uid)) {
+                $edit_url = get_edit_user_link($uid);
+                if ($edit_url) {
+                    $html .= '<a class="apda-edit-permissions" href="'.esc_url($edit_url).'" target="_blank" rel="noopener">'.esc_html__('Edit perms', 'asgaros-forum').'</a>';
+                    if ($this->can_grant_roles($uid) && $this->get_members_group()) {
+                        $nonce = wp_create_nonce(self::ADD_PERMISSIONS.'_'.$uid);
+                        $html .= '<form class="apda-permissions-form" method="post" action="'.esc_url(admin_url('admin-post.php')).'" target="_blank" rel="noopener">';
+                        $html .= '<input type="hidden" name="action" value="'.esc_attr(self::ADD_PERMISSIONS).'">';
+                        $html .= '<input type="hidden" name="user_id" value="'.esc_attr($uid).'">';
+                        $html .= '<input type="hidden" name="_wpnonce" value="'.esc_attr($nonce).'">';
+                        $html .= '<button class="apda-add-permissions" type="submit">'.esc_html__('Add perms', 'asgaros-forum').'</button>';
+                        $html .= '</form>';
+                    }
+                }
+            }
+            $this->controls_cache[$cache_key] = $html;
         }
 
-        echo '<form class="apda-permissions-form" method="post" action="'.esc_url(admin_url('admin-post.php')).'" target="_blank" rel="noopener">';
-        echo '<input type="hidden" name="action" value="'.esc_attr(self::ADD_PERMISSIONS).'">';
-        echo '<input type="hidden" name="user_id" value="'.esc_attr($user_id).'">';
-        $nonce = wp_create_nonce(self::ADD_PERMISSIONS.'_'.$user_id);
-        echo '<input type="hidden" name="_wpnonce" value="'.esc_attr($nonce).'">';
-        echo '<button class="apda-add-permissions" type="submit">'.esc_html__('Add perms', 'asgaros-forum').'</button>';
-        echo '</form>';
+        echo $this->controls_cache[$cache_key];
     }
 
     private function can_edit_author($user_id) {
@@ -63,9 +81,13 @@ class AsgarosForumApdaSiteAssets {
     }
 
     private function get_members_group() {
-        $taxonomy = apply_filters('asgarosforum_filter_user_groups_taxonomy_name', 'asgarosforum-usergroup');
-        $group = get_term_by('slug', 'apda-members', $taxonomy);
-        return $group && AsgarosForumUserGroups::getUserGroupsArrayFilter($group) ? $group : null;
+        if (!$this->members_group_loaded) {
+            $taxonomy = apply_filters('asgarosforum_filter_user_groups_taxonomy_name', 'asgarosforum-usergroup');
+            $group = get_term_by('slug', 'apda-members', $taxonomy);
+            $this->members_group = $group && AsgarosForumUserGroups::getUserGroupsArrayFilter($group) ? $group : null;
+            $this->members_group_loaded = true;
+        }
+        return $this->members_group;
     }
 
     public function submit_permissions() {

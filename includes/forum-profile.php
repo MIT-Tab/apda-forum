@@ -140,7 +140,19 @@ class AsgarosForumProfile {
     }
 
     public function count_post_history_by_user($user_id) {
-        return count($this->get_post_history_by_user($user_id));
+        $accessible_categories = $this->asgarosforum->content->get_categories_ids();
+        if (empty($accessible_categories)) {
+            return 0;
+        }
+
+        $accessible_categories = implode(',', $accessible_categories);
+        if ($this->asgarosforum->permissions->isModerator('current') || (int) $user_id === get_current_user_id()) {
+            $query = "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE p.author_id = %d AND f.parent_id IN ({$accessible_categories}) AND t.approved = 1;";
+        } else {
+            $query = "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE p.author_id = %d AND f.parent_id IN ({$accessible_categories}) AND f.forum_status <> 'private' AND t.approved = 1;";
+        }
+
+        return (int) $this->asgarosforum->db->get_var($this->asgarosforum->db->prepare($query, $user_id));
     }
 
     public function get_post_history_by_user($user_id, $limit = false) {
@@ -166,10 +178,10 @@ class AsgarosForumProfile {
 
 			if ($this->asgarosforum->permissions->isModerator('current') || $user_id === get_current_user_id()) {
 				// Full data if the user is at least a moderator or the current profile belongs to the current user.
-            	$query = "SELECT p.id, p.text, p.date, p.parent_id, t.name FROM {$this->asgarosforum->tables->posts} AS p, {$this->asgarosforum->tables->topics} AS t WHERE p.parent_id = t.id AND p.author_id = %d AND EXISTS (SELECT f.id FROM {$this->asgarosforum->tables->forums} AS f WHERE f.id = t.parent_id AND f.parent_id IN ({$accessible_categories})) AND t.approved = 1 ORDER BY p.id DESC {$query_limit};";
+            	$query = "SELECT p.id, p.text, p.date, p.parent_id, t.name, t.slug AS topic_slug FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE p.author_id = %d AND f.parent_id IN ({$accessible_categories}) AND t.approved = 1 ORDER BY p.id DESC {$query_limit};";
 			} else {
 				// Hide topics of private forums from everyone else.
-            	$query = "SELECT p.id, p.text, p.date, p.parent_id, t.name FROM {$this->asgarosforum->tables->posts} AS p, {$this->asgarosforum->tables->topics} AS t, {$this->asgarosforum->tables->forums} AS f WHERE p.parent_id = t.id AND t.parent_id = f.id AND f.forum_status <> 'private' AND p.author_id = %d AND EXISTS (SELECT f.id FROM {$this->asgarosforum->tables->forums} AS f WHERE f.id = t.parent_id AND f.parent_id IN ({$accessible_categories})) AND t.approved = 1 ORDER BY p.id DESC {$query_limit};";
+            	$query = "SELECT p.id, p.text, p.date, p.parent_id, t.name, t.slug AS topic_slug FROM {$this->asgarosforum->tables->posts} AS p INNER JOIN {$this->asgarosforum->tables->topics} AS t ON p.parent_id = t.id INNER JOIN {$this->asgarosforum->tables->forums} AS f ON t.parent_id = f.id WHERE p.author_id = %d AND f.parent_id IN ({$accessible_categories}) AND f.forum_status <> 'private' AND t.approved = 1 ORDER BY p.id DESC {$query_limit};";
 			}
 
 			return $this->asgarosforum->db->get_results($this->asgarosforum->db->prepare($query, $user_id));
@@ -204,6 +216,21 @@ class AsgarosForumProfile {
                         if ($pagination) {
                             echo '<div class="pages-and-menu">'.$pagination.'</div>';
                         }
+
+                        // Batch-prime topic slugs and post pages for the 50 history items in 1 query.
+                        $topic_slugs   = array();
+                        $post_to_topic = array();
+                        foreach ($posts as $hp) {
+                            $tid = (int) $hp->parent_id;
+                            if (!empty($hp->topic_slug)) {
+                                $topic_slugs[$tid] = $hp->topic_slug;
+                            }
+                            $post_to_topic[(int) $hp->id] = $tid;
+                        }
+                        if (!empty($topic_slugs)) {
+                            $this->asgarosforum->rewrite->prime_slug_cache('topic', $topic_slugs);
+                        }
+                        $this->asgarosforum->rewrite->prime_post_positions($post_to_topic);
 
                         foreach ($posts as $post) {
                             echo '<div class="history-element">';

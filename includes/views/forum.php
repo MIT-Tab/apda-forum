@@ -9,21 +9,32 @@ $number_of_topics = $this->options['topics_per_page'];
 $topic_offset     = $this->current_page * $number_of_topics;
 $topics           = $this->content->get_topics($this->current_forum, $topic_offset, $number_of_topics);
 
-$topics_sticky = $this->content->get_sticky_topics($this->current_forum);
+$counter_normal = count($topics);
+// Only fetch sticky topics on page 0 or when the normal topic list is empty.
+$topics_sticky  = (!$this->current_page || $counter_normal === 0) ? $this->content->get_sticky_topics($this->current_forum) : array();
+if (!is_array($topics_sticky)) {
+    $topics_sticky = array();
+}
 
 // Set counter.
-$counter_normal = count($topics);
 $counter_total  = count($topics_sticky) + $counter_normal;
+
+// Batch-prime flags, slugs, last posts, poll indicators, post pages, and authors before rendering.
+$rendered_topics = (!$this->current_page) ? array_merge($topics_sticky, $topics) : $topics;
+if (!empty($rendered_topics)) {
+    $this->prime_topic_list_caches($rendered_topics);
+}
 
 // Load editor.
 $this->editor->showEditor('addtopic', true);
 
 // Show pagination and menu.
 echo '<div class="pages-and-menu">';
-    $paginationRendering = ($counter_normal > 0) ? $this->pagination->renderPagination($this->tables->topics, $this->current_forum) : '';
+    $paginationRendering = ($counter_normal > 0 && ($this->current_page > 0 || $counter_normal >= $number_of_topics)) ? $this->pagination->renderPagination($this->tables->topics, $this->current_forum) : '';
+    $forumMenuRendering  = $this->showForumMenu();
 
     echo $paginationRendering;
-    echo $this->showForumMenu();
+    echo $forumMenuRendering;
     echo '<div class="clear"></div>';
 echo '</div>';
 
@@ -53,7 +64,7 @@ if ($counter_total > 0) {
 
     echo '<div class="pages-and-menu">';
         echo $paginationRendering;
-        echo $this->showForumMenu();
+        echo $forumMenuRendering;
         echo '<div class="clear"></div>';
     echo '</div>';
 } else {

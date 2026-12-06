@@ -52,23 +52,26 @@ class AsgarosForumUserQuery {
 		));
 
 		// Get user ids. If the user_ids param is present, we skip the query.
-		// TODO: Check if necessary.
 		if ($this->query_vars['user_ids'] !== false) {
 			$this->user_ids = wp_parse_id_list($this->query_vars['user_ids']);
+			if (empty($this->user_ids)) {
+				return;
+			}
+			$this->do_wp_user_query();
 		} else {
 			$this->prepare_user_ids_query();
-			$this->do_user_ids_query();
+			if (!$this->do_direct_users_query()) {
+				$this->do_user_ids_query();
+				if (empty($this->user_ids)) {
+					return;
+				}
+				$this->do_wp_user_query();
+			} else if (empty($this->user_ids)) {
+				return;
+			}
 		}
 
-		// Cancel if no user IDs were found.
-		if (empty($this->user_ids)) {
-			return;
-		}
-
-		// Fetch additional data. First, using WP_User_Query.
-		$this->do_wp_user_query();
-
-		// Get BuddyPress specific user data.
+		// Get extra user meta if requested.
 		$this->populate_extras();
 	}
 
@@ -96,15 +99,13 @@ class AsgarosForumUserQuery {
 				$sql['orderby'] = 'ORDER BY u.display_name';
 				$sql['order']   = 'ASC';
 
-				// To ensure that spam/deleted/non-activated users
-				// are filtered out, we add an appropriate sub-query.
-				$user_status_filter = 'user_status = 0';
+				$user_status_filter = 'u.user_status = 0';
 
 				if (is_multisite()) {
-					$user_status_filter = 'spam = 0 AND deleted = 0 AND user_status = 0';
+					$user_status_filter = 'u.spam = 0 AND u.deleted = 0 AND u.user_status = 0';
 				}
 
-				$sql['where'][] = "u.ID IN ( SELECT ID FROM {$wpdb->users} WHERE {$user_status_filter} )";
+				$sql['where'][] = $user_status_filter;
 				break;
 			// Any other 'type' falls through.
 			default:
@@ -166,7 +167,12 @@ class AsgarosForumUserQuery {
 		}
 
 		if ($role !== false) {
-			$meta_sql = "SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = 'wp_capabilities' AND meta_value LIKE '%\"{$role}\"%'";
+			$cap_key  = $wpdb->get_blog_prefix().'capabilities';
+			$meta_sql = $wpdb->prepare(
+				"SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = %s AND meta_value LIKE %s",
+				$cap_key,
+				'%"'.$wpdb->esc_like($role).'"%'
+			);
 
 			$found_user_ids = $wpdb->get_col($meta_sql);
 
@@ -190,6 +196,55 @@ class AsgarosForumUserQuery {
 		$this->uid_clauses['orderby'] = $sql['orderby'];
 		$this->uid_clauses['order']   = $sql['order'];
 		$this->uid_clauses['limit']   = $sql['limit'];
+	}
+
+	// Fast single-query path when requested fields are all direct wp_users columns.
+	private function do_direct_users_query() {
+		global $wpdb;
+
+		$fields = $this->query_vars['fields'];
+		if (!is_array($fields) || empty($fields)) {
+			return false;
+		}
+
+		$allowed_cols = array(
+			'ID'                  => true,
+			'user_login'          => true,
+			'user_nicename'       => true,
+			'user_email'          => true,
+			'user_url'            => true,
+			'user_registered'     => true,
+			'user_activation_key' => true,
+			'user_status'         => true,
+			'display_name'        => true,
+		);
+
+		$select_cols = array('u.ID');
+		foreach ($fields as $f) {
+			if (!isset($allowed_cols[$f])) {
+				return false;
+			}
+			if ($f !== 'ID') {
+				$select_cols[] = 'u.'.$f;
+			}
+		}
+
+		$select_sql = 'SELECT '.implode(', ', $select_cols)." FROM {$wpdb->users} u";
+		$rows       = $wpdb->get_results("{$select_sql} {$this->uid_clauses['where']} {$this->uid_clauses['orderby']} {$this->uid_clauses['order']} {$this->uid_clauses['limit']}");
+
+		$this->user_ids = array();
+		$this->results  = array();
+		if (!empty($rows)) {
+			foreach ($rows as $row) {
+				$uid                 = (int) $row->ID;
+				$row->ID             = $uid;
+				$this->user_ids[]    = $uid;
+				$this->results[$uid] = $row;
+			}
+		}
+		$this->total_users = count($this->results);
+
+		return true;
 	}
 
 	// Query for IDs of users that match the query parameters.
@@ -252,7 +307,7 @@ class AsgarosForumUserQuery {
 			$meta_sql = array(
 				'select' => 'SELECT user_id, meta_key, meta_value',
 				'from'   => "FROM $wpdb->usermeta",
-				'where'  => $wpdb->prepare('WHERE meta_key = %s', $this->query_vars['meta_key']),
+				'where'  => $wpdb->prepare("WHERE user_id IN ({$user_ids_sql}) AND meta_key = %s", $this->query_vars['meta_key']),
 			);
 
 			if ($this->query_vars['meta_value'] !== false) {

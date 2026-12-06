@@ -10,6 +10,8 @@ class AsgarosForumRewrite {
     private $links         = array();
     public $slug_cache     = array();
     private $view_mapping  = array();
+    private $trailing_slash = null;
+    private $rewrite_rules_checked = false;
 
     public function __construct($asgarosForumObject) {
 		$this->asgarosforum = $asgarosForumObject;
@@ -47,7 +49,8 @@ class AsgarosForumRewrite {
 
     // Ensures that all rewrite rules exist.
     private function ensure_rewrite_rules() {
-        if ($this->use_permalinks) {
+        if ($this->use_permalinks && !$this->rewrite_rules_checked && ($this->asgarosforum->executePlugin || is_admin())) {
+            $this->rewrite_rules_checked = true;
             // Get the rewrite rule pattern.
             $pattern = $this->generate_rewrite_rule_pattern($this->asgarosforum->options['location']);
 
@@ -248,8 +251,10 @@ class AsgarosForumRewrite {
                     $link = $link.$element_id;
 
                     // Append trailing slash to URL.
-                    $trailing_slash = apply_filters('asgarosforum_seo_trailing_slash', '/');
-                    $link           = $link.$trailing_slash;
+                    if ($this->trailing_slash === null) {
+                        $this->trailing_slash = apply_filters('asgarosforum_seo_trailing_slash', '/');
+                    }
+                    $link = $link.$this->trailing_slash;
                 } else {
                     $link = add_query_arg('id', $element_id, $link);
                 }
@@ -270,24 +275,168 @@ class AsgarosForumRewrite {
     }
 
     private $cache_get_post_link_ids = array();
+    private $cache_post_page         = array();
+
+    public function set_post_page_cache($post_id, $post_page) {
+        $post_id = (int) $post_id;
+        if ($post_id > 0) {
+            $this->cache_post_page[$post_id] = max(1, (int) $post_page);
+        }
+    }
+
+    public function prime_lastpost_pages(array $post_to_topic_map) {
+        if (empty($post_to_topic_map)) {
+            return;
+        }
+
+        $pending_by_topic = array();
+        foreach ($post_to_topic_map as $post_id => $topic_id) {
+            $post_id  = (int) $post_id;
+            $topic_id = (int) $topic_id;
+            if ($post_id > 0 && $topic_id > 0 && !isset($this->cache_post_page[$post_id])) {
+                $pending_by_topic[$topic_id][] = $post_id;
+            }
+        }
+
+        if (empty($pending_by_topic)) {
+            return;
+        }
+
+        $posts_per_page = max(1, (int) $this->asgarosforum->options['posts_per_page']);
+        $topic_ids_sql  = implode(',', array_keys($pending_by_topic));
+        $rows           = $this->asgarosforum->db->get_results(
+            "SELECT parent_id, COUNT(*) AS cnt FROM {$this->asgarosforum->tables->posts} WHERE parent_id IN ({$topic_ids_sql}) GROUP BY parent_id;"
+        );
+
+        if (!empty($rows)) {
+            foreach ($rows as $row) {
+                $tid  = (int) $row->parent_id;
+                $page = max(1, (int) ceil(((int) $row->cnt) / $posts_per_page));
+                if (!empty($pending_by_topic[$tid])) {
+                    foreach ($pending_by_topic[$tid] as $pid) {
+                        $this->cache_post_page[$pid] = $page;
+                    }
+                }
+            }
+        }
+    }
+
+    public function prime_post_positions(array $post_to_topic_map) {
+        if (empty($post_to_topic_map)) {
+            return;
+        }
+
+        $by_topic = array();
+        foreach ($post_to_topic_map as $post_id => $topic_id) {
+            $post_id  = (int) $post_id;
+            $topic_id = (int) $topic_id;
+            if ($post_id > 0 && $topic_id > 0 && !isset($this->cache_post_page[$post_id])) {
+                $by_topic[$topic_id][$post_id] = $post_id;
+            }
+        }
+
+        if (empty($by_topic)) {
+            return;
+        }
+
+        $posts_per_page = max(1, (int) $this->asgarosforum->options['posts_per_page']);
+        $topic_ids_sql  = implode(',', array_keys($by_topic));
+
+        // Fast 1-query pass: get total posts per topic via index-only scan on KEY parent_id_id.
+        // Any topic with <= posts_per_page total posts is guaranteed to have all its posts on page 1!
+        $totals = $this->asgarosforum->db->get_results(
+            "SELECT parent_id, COUNT(*) AS cnt FROM {$this->asgarosforum->tables->posts} WHERE parent_id IN ({$topic_ids_sql}) GROUP BY parent_id;"
+        );
+
+        $multi_page_topics = array();
+        if (!empty($totals)) {
+            foreach ($totals as $row) {
+                $tid = (int) $row->parent_id;
+                $cnt = (int) $row->cnt;
+                if ($cnt <= $posts_per_page) {
+                    foreach ($by_topic[$tid] as $pid) {
+                        $this->cache_post_page[$pid] = 1;
+                    }
+                } else {
+                    $multi_page_topics[$tid] = $by_topic[$tid];
+                }
+            }
+        }
+
+        // Only compute exact id <= pid positions for the few multi-page topics!
+        if (!empty($multi_page_topics)) {
+            $single_pairs = array();
+            $multi_pairs  = array();
+            foreach ($multi_page_topics as $tid => $pids) {
+                if (count($pids) === 1) {
+                    $single_pairs[$tid] = reset($pids);
+                } else {
+                    foreach ($pids as $pid) {
+                        $multi_pairs[$pid] = $tid;
+                    }
+                }
+            }
+
+            if (!empty($single_pairs)) {
+                foreach (array_chunk($single_pairs, 25, true) as $chunk) {
+                    $conds = array();
+                    foreach ($chunk as $tid => $pid) {
+                        $conds[] = "(parent_id = {$tid} AND id <= {$pid})";
+                    }
+                    $rows = $this->asgarosforum->db->get_results(
+                        "SELECT parent_id, COUNT(*) AS pos FROM {$this->asgarosforum->tables->posts} WHERE ".implode(' OR ', $conds).' GROUP BY parent_id;'
+                    );
+                    if (!empty($rows)) {
+                        foreach ($rows as $row) {
+                            $tid = (int) $row->parent_id;
+                            if (isset($chunk[$tid])) {
+                                $pid                         = $chunk[$tid];
+                                $this->cache_post_page[$pid] = max(1, (int) ceil(((int) $row->pos) / $posts_per_page));
+                            }
+                        }
+                    }
+                }
+            }
+
+            foreach ($multi_pairs as $pid => $tid) {
+                $pos                         = (int) $this->asgarosforum->db->get_var(
+                    $this->asgarosforum->db->prepare(
+                        "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = %d AND id <= %d;",
+                        $tid,
+                        $pid
+                    )
+                );
+                $this->cache_post_page[$pid] = max(1, (int) ceil($pos / $posts_per_page));
+            }
+        }
+    }
+
     public function get_post_link($post_id, $topic_id = false, $post_page = false, $additional_parameters = array()) {
+        $post_id = (int) $post_id;
+
         // Get the topic ID when we dont know it yet.
         if (!$topic_id) {
-            $topic_id = $this->asgarosforum->db->get_var($this->asgarosforum->db->prepare("SELECT parent_id FROM {$this->asgarosforum->tables->posts} WHERE id = %d;", $post_id));
+            $topic_id = (int) $this->asgarosforum->db->get_var($this->asgarosforum->db->prepare("SELECT parent_id FROM {$this->asgarosforum->tables->posts} WHERE id = %d;", $post_id));
+        } else {
+            $topic_id = (int) $topic_id;
         }
 
         // Get the page of the post as well when we dont know it.
         if (!$post_page) {
-            // Get all post ids of the topic.
-            if (empty($this->cache_get_post_link_ids[$topic_id])) {
-                $this->cache_get_post_link_ids[$topic_id] = $this->asgarosforum->db->get_col("SELECT id FROM {$this->asgarosforum->tables->posts} WHERE parent_id = ".$topic_id.' ORDER BY id ASC;');
+            if (isset($this->cache_post_page[$post_id])) {
+                $post_page = $this->cache_post_page[$post_id];
+            } else {
+                $posts_per_page = max(1, (int) $this->asgarosforum->options['posts_per_page']);
+                $post_position  = (int) $this->asgarosforum->db->get_var(
+                    $this->asgarosforum->db->prepare(
+                        "SELECT COUNT(*) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = %d AND id <= %d;",
+                        $topic_id,
+                        $post_id
+                    )
+                );
+                $post_page                       = max(1, (int) ceil($post_position / $posts_per_page));
+                $this->cache_post_page[$post_id] = $post_page;
             }
-
-            // Now get the position of the post.
-            $post_position = array_search($post_id, $this->cache_get_post_link_ids[$topic_id]) + 1;
-
-            // Now get the page on which this post is located.
-            $post_page = ceil($post_position / $this->asgarosforum->options['posts_per_page']);
         }
 
         $additional_parameters['part'] = $post_page;
@@ -313,8 +462,9 @@ class AsgarosForumRewrite {
         $this->links['home'] = untrailingslashit(_get_page_link($this->asgarosforum->options['location']));
 
         // Build current link.
-        $protocol = strtolower($_SERVER['SERVER_PROTOCOL']);
-        $protocol = substr($protocol, 0, strpos($protocol, '/'));
+        $protocol = isset($_SERVER['SERVER_PROTOCOL']) ? strtolower($_SERVER['SERVER_PROTOCOL']) : 'http/1.1';
+        $slash    = strpos($protocol, '/');
+        $protocol = ($slash !== false) ? substr($protocol, 0, $slash) : 'http';
 
         if (is_ssl()) {
             $protocol .= 's';
@@ -335,26 +485,100 @@ class AsgarosForumRewrite {
     }
 
     public function create_unique_slug($name, $location, $type) {
-        // Cache all existing slugs if not already done.
-        if (empty($this->slug_cache[$type])) {
-            $this->slug_cache[$type] = $this->asgarosforum->db->get_col("SELECT slug FROM {$location} WHERE slug <> '';");
-        }
-
         // Suggest a new slug for the element.
         $slug = sanitize_title($name);
         $slug = (is_numeric($slug)) ? $type.'-'.$slug : $slug;
 
+        // Query only potentially colliding slugs instead of loading the entire table.
+        $like     = $this->asgarosforum->db->esc_like($slug).'-%';
+        $matches  = $this->asgarosforum->db->get_col(
+            $this->asgarosforum->db->prepare(
+                "SELECT slug FROM {$location} WHERE slug = %s OR slug LIKE %s;",
+                $slug,
+                $like
+            )
+        );
+        $existing = array();
+        if (!empty($matches)) {
+            $existing = array_flip($matches);
+        }
+        if (!empty($this->slug_cache[$type])) {
+            foreach ($this->slug_cache[$type] as $cached_slug) {
+                $existing[$cached_slug] = true;
+            }
+        }
+
         // Modify the suggested slug when it already exists.
-        if (!empty($this->slug_cache[$type]) && in_array($slug, $this->slug_cache[$type])) {
+        if (isset($existing[$slug])) {
             $max = 1;
-            while (in_array(($slug.'-'.(++$max)), $this->slug_cache[$type]));
+            while (isset($existing[$slug.'-'.(++$max)]));
             $slug .= '-'.$max;
         }
 
-        // Safe newly generated slug in cache.
+        // Save newly generated slug in cache.
         $this->slug_cache[$type][] = $slug;
 
         return $slug;
+    }
+
+    public function prime_slug_cache($type, array $id_to_slug_map) {
+        if ($type === 'movetopic') {
+            $type = 'topic';
+        } else if ($type === 'history') {
+            $type = 'profile';
+        }
+
+        foreach ($id_to_slug_map as $id => $slug) {
+            $id = (int) $id;
+            if ($id > 0 && !empty($slug)) {
+                $this->convert_id_to_slug_cache[$type.'-'.$id] = $slug;
+            }
+        }
+    }
+
+    public function prime_slugs_from_db($type, array $ids) {
+        if (!$this->use_permalinks || empty($ids)) {
+            return;
+        }
+
+        if ($type === 'movetopic') {
+            $type = 'topic';
+        } else if ($type === 'history') {
+            $type = 'profile';
+        }
+
+        if (($type === 'topic' || $type === 'forum') && $this->asgarosforum->options['seo_url_mode_content'] === 'id') {
+            return;
+        }
+
+        $missing = array();
+        foreach ($ids as $id) {
+            $id = (int) $id;
+            if ($id > 0 && empty($this->convert_id_to_slug_cache[$type.'-'.$id])) {
+                $missing[$id] = $id;
+            }
+        }
+
+        if (empty($missing)) {
+            return;
+        }
+
+        $table = ($type === 'topic') ? $this->asgarosforum->tables->topics : (($type === 'forum') ? $this->asgarosforum->tables->forums : false);
+        if (!$table) {
+            return;
+        }
+
+        $rows = $this->asgarosforum->db->get_results("SELECT id, slug FROM {$table} WHERE id IN (".implode(',', $missing).');');
+        foreach ($missing as $id) {
+            $this->convert_id_to_slug_cache[$type.'-'.$id] = $id;
+        }
+        if (!empty($rows)) {
+            foreach ($rows as $row) {
+                if (!empty($row->slug)) {
+                    $this->convert_id_to_slug_cache[$type.'-'.$row->id] = $row->slug;
+                }
+            }
+        }
     }
 
     // Converts a slug to an id.
@@ -378,18 +602,20 @@ class AsgarosForumRewrite {
             // Now try to determine an id.
             switch ($type) {
                 case 'topic':
-                    $result = $this->asgarosforum->db->get_var('SELECT id FROM '.$this->asgarosforum->tables->topics.' WHERE slug = "'.$slug.'";');
+                    $result = $this->asgarosforum->db->get_var($this->asgarosforum->db->prepare("SELECT id FROM {$this->asgarosforum->tables->topics} WHERE slug = %s;", $slug));
 
                     if ($result) {
-                        $this->convert_slug_to_id_cache[$type.'-'.$slug] = $result;
+                        $this->convert_slug_to_id_cache[$type.'-'.$slug]   = $result;
+                        $this->convert_id_to_slug_cache[$type.'-'.$result] = $slug;
                     }
 
                     break;
                 case 'forum':
-                    $result = $this->asgarosforum->db->get_var('SELECT id FROM '.$this->asgarosforum->tables->forums.' WHERE slug = "'.$slug.'";');
+                    $result = $this->asgarosforum->db->get_var($this->asgarosforum->db->prepare("SELECT id FROM {$this->asgarosforum->tables->forums} WHERE slug = %s;", $slug));
 
                     if ($result) {
-                        $this->convert_slug_to_id_cache[$type.'-'.$slug] = $result;
+                        $this->convert_slug_to_id_cache[$type.'-'.$slug]   = $result;
+                        $this->convert_id_to_slug_cache[$type.'-'.$result] = $slug;
                     }
 
                     break;
@@ -397,7 +623,8 @@ class AsgarosForumRewrite {
                     $result = get_user_by('slug', $slug);
 
                     if ($result) {
-                        $this->convert_slug_to_id_cache[$type.'-'.$slug] = $result->ID;
+                        $this->convert_slug_to_id_cache[$type.'-'.$slug]       = $result->ID;
+                        $this->convert_id_to_slug_cache[$type.'-'.$result->ID] = $result->user_nicename;
                     }
 
                     break;

@@ -10,14 +10,14 @@ class AsgarosForumUploads {
 	private $upload_path;
 	private $upload_url;
 	private $upload_allowed_filetypes;
+	private $initialized = false;
 
 	public function __construct($asgarosForumObject) {
 		$this->asgarosforum = $asgarosForumObject;
-
-		add_action('init', array($this, 'initialize'));
 	}
 
 	public function initialize() {
+		$this->initialized              = true;
 		$this->upload_folder            = apply_filters('asgarosforum_filter_upload_folder', $this->upload_folder);
 		$upload_dir                     = wp_upload_dir();
 		$this->upload_path              = $upload_dir['basedir'].'/'.$this->upload_folder.'/';
@@ -25,7 +25,27 @@ class AsgarosForumUploads {
 		$this->upload_allowed_filetypes = explode(',', $this->asgarosforum->options['allowed_filetypes']);
 	}
 
+	private function ensure_initialized() {
+		if (!$this->initialized) {
+			$this->initialize();
+		}
+	}
+
+	private function is_renderable_image($file_path) {
+		$mime = function_exists('wp_get_image_mime') ? wp_get_image_mime($file_path) : false;
+
+		if (!$mime && function_exists('getimagesize')) {
+			$info = @getimagesize($file_path);
+			if (!empty($info['mime'])) {
+				$mime = $info['mime'];
+			}
+		}
+
+		return in_array($mime, array('image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/bmp'), true);
+	}
+
 	public function delete_post_files($post_id) {
+		$this->ensure_initialized();
 		$path = $this->upload_path.$post_id.'/';
 
         if (is_dir($path)) {
@@ -42,6 +62,7 @@ class AsgarosForumUploads {
 	// Check if its allowed to upload files with those extensions.
 	public function check_uploads_extension() {
 		if ($this->asgarosforum->options['allow_file_uploads'] && !empty($_FILES['forumfile'])) {
+			$this->ensure_initialized();
 			if (!empty($_FILES['forumfile']['name'])) {
 				$file_names = array_map('sanitize_file_name', $_FILES['forumfile']['name']);
 
@@ -108,6 +129,7 @@ class AsgarosForumUploads {
 	}
 
 	public function create_upload_folders($path) {
+		$this->ensure_initialized();
 		if (!is_dir($this->upload_path)) {
 			mkdir($this->upload_path);
 		}
@@ -118,6 +140,7 @@ class AsgarosForumUploads {
 	}
 
 	public function upload_files($post_id, $uploadList) {
+		$this->ensure_initialized();
 		$path  = $this->upload_path.$post_id.'/';
 		$links = array();
 		$files = $uploadList;
@@ -179,25 +202,35 @@ class AsgarosForumUploads {
     }
 
 	public function show_uploaded_files($post_id, $post_uploads) {
+		if (empty($post_uploads)) {
+			return '';
+		}
+
+        $uploads       = maybe_unserialize($post_uploads);
+        if (empty($uploads) || !is_array($uploads)) {
+            return '';
+        }
+
+		$this->ensure_initialized();
 		$path          = $this->upload_path.$post_id.'/';
         $url           = $this->upload_url.$post_id.'/';
-        $uploads       = maybe_unserialize($post_uploads);
         $uploadedFiles = '';
 		$output        = '';
 
-        if (!empty($uploads) && is_dir($path)) {
+        if (is_dir($path)) {
 			// Generate special message instead of file-list when hiding uploads for guests.
 			if (!is_user_logged_in() && $this->asgarosforum->options['hide_uploads_from_guests']) {
 				$uploadedFiles .= '<li>'.__('You need to login to have access to uploads.', 'asgaros-forum').'</li>';
 			} else {
 				foreach ($uploads as $upload) {
-	                if (is_file($path.wp_basename($upload))) {
-						$file_extension = strtolower(pathinfo($path.wp_basename($upload), PATHINFO_EXTENSION));
-						$imageThumbnail = ($this->asgarosforum->options['uploads_show_thumbnails'] && $file_extension !== 'pdf') ? wp_get_image_editor($path.wp_basename($upload)) : false;
+					$file_path = $path.wp_basename($upload);
+	                if (is_file($file_path)) {
+						$file_extension = strtolower(pathinfo($file_path, PATHINFO_EXTENSION));
+						$is_image       = ($this->asgarosforum->options['uploads_show_thumbnails'] && $file_extension !== 'pdf') && $this->is_renderable_image($file_path);
 
 						$uploadedFiles .= '<li class="uploaded-file">';
 
-						if ($imageThumbnail && !is_wp_error($imageThumbnail)) {
+						if ($is_image) {
 							$uploadedFiles .= '<a href="'.$url.utf8_uri_encode($upload).'" target="_blank"><img class="resize" src="'.$url.utf8_uri_encode($upload).'" alt="'.$upload.'"></a>';
 						} else {
 							$uploadedFiles .= '<a href="'.$url.utf8_uri_encode($upload).'" target="_blank">'.$upload.'</a>';
@@ -222,6 +255,7 @@ class AsgarosForumUploads {
 
 		// Show list of uploaded files first. Also shown when uploads are disabled to manage existing files if it was enabled before.
 		if ($postObject && $this->asgarosforum->current_view === 'editpost') {
+			$this->ensure_initialized();
 			$path          = $this->upload_path.$postObject->id.'/';
 	        $url           = $this->upload_url.$postObject->id.'/';
 	        $uploads       = maybe_unserialize($postObject->uploads);

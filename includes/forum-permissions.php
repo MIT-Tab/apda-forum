@@ -5,14 +5,26 @@ if (!defined('ABSPATH')) {
 }
 
 class AsgarosForumPermissions {
-    private $asgarosforum = null;
+    private $asgarosforum     = null;
     public $currentUserID;
+    private $site_admin_cache = array();
+    private $forum_role_cache = array();
 
     public function __construct($asgarosForumObject) {
         $this->asgarosforum = $asgarosForumObject;
 
         add_action('init', array($this, 'initialize'));
         add_action('asgarosforum_prepare_profile', array($this, 'change_ban_status'));
+
+        // Keep per-request role/site-admin memoization consistent with dynamic mutations.
+        add_action('set_user_role', array($this, 'clear_site_admin_cache'));
+        add_action('add_user_role', array($this, 'clear_site_admin_cache'));
+        add_action('remove_user_role', array($this, 'clear_site_admin_cache'));
+        add_action('grant_super_admin', array($this, 'clear_site_admin_cache'));
+        add_action('revoke_super_admin', array($this, 'clear_site_admin_cache'));
+        add_action('updated_user_meta', array($this, 'clear_forum_role_on_meta'), 10, 3);
+        add_action('added_user_meta', array($this, 'clear_forum_role_on_meta'), 10, 3);
+        add_action('deleted_user_meta', array($this, 'clear_forum_role_on_meta'), 10, 3);
 
         // Users list in administration.
         add_filter('manage_users_columns', array($this, 'manage_users_columns'));
@@ -23,6 +35,62 @@ class AsgarosForumPermissions {
         add_action('pre_user_query', array($this, 'permission_user_query'));
 
 	}
+
+    public function clear_site_admin_cache($user_id = 0) {
+        if ($user_id) {
+            unset($this->site_admin_cache[(int) $user_id]);
+        } else {
+            $this->site_admin_cache = array();
+        }
+    }
+
+    public function clear_forum_role_on_meta($meta_id, $object_id, $meta_key) {
+        if ($meta_key === 'asgarosforum_role') {
+            unset($this->forum_role_cache[(int) $object_id]);
+        } else if (strpos((string) $meta_key, 'capabilities') !== false) {
+            unset($this->site_admin_cache[(int) $object_id]);
+        }
+    }
+
+    public function preload_roles(array $user_ids) {
+        $missing = array();
+        foreach ($user_ids as $uid) {
+            $uid = (int) $uid;
+            if ($uid > 0 && (!isset($this->forum_role_cache[$uid]) || !isset($this->site_admin_cache[$uid]))) {
+                $missing[$uid] = $uid;
+            }
+        }
+        if (empty($missing)) {
+            return;
+        }
+
+        global $wpdb;
+        $cap_key = $wpdb->get_blog_prefix().'capabilities';
+        foreach ($missing as $uid) {
+            $this->forum_role_cache[$uid] = 'normal';
+            $this->site_admin_cache[$uid] = is_multisite() ? is_super_admin($uid) : false;
+        }
+
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT user_id, meta_key, meta_value FROM {$wpdb->usermeta} WHERE user_id IN (".implode(',', $missing).") AND meta_key IN ('asgarosforum_role', %s);",
+                $cap_key
+            )
+        );
+        if (!empty($rows)) {
+            foreach ($rows as $row) {
+                $uid = (int) $row->user_id;
+                if ($row->meta_key === 'asgarosforum_role' && !empty($row->meta_value)) {
+                    $this->forum_role_cache[$uid] = $row->meta_value;
+                } else if ($row->meta_key === $cap_key && strpos((string) $row->meta_value, '"administrator"') !== false) {
+                    $caps = maybe_unserialize($row->meta_value);
+                    if (is_array($caps) && !empty($caps['administrator'])) {
+                        $this->site_admin_cache[$uid] = true;
+                    }
+                }
+            }
+        }
+    }
 
     public function initialize() {
         $this->currentUserID = get_current_user_id();
@@ -40,10 +108,14 @@ class AsgarosForumPermissions {
             if ($user_id === 'current') {
                 // Return for current user
                 return $this->isSiteAdministrator($this->currentUserID);
-            } else if (is_super_admin($user_id) || user_can($user_id, 'administrator')) {
-                // Always true for site administrators
-                return true;
             }
+
+            $uid = (int) $user_id;
+            if (!isset($this->site_admin_cache[$uid])) {
+                $this->site_admin_cache[$uid] = (is_super_admin($uid) || user_can($uid, 'administrator'));
+            }
+
+            return $this->site_admin_cache[$uid];
         }
 
         // Otherwise false ...
@@ -105,11 +177,21 @@ class AsgarosForumPermissions {
     }
 
     public function getForumRole($userID) {
-        if ($this->isAdministrator($userID)) {
+        if (!$userID) {
+            return __('User', 'asgaros-forum');
+        }
+        if ($userID === 'current') {
+            $userID = $this->currentUserID;
+        }
+        if ($this->isSiteAdministrator($userID)) {
             return __('Administrator', 'asgaros-forum');
-        } else if ($this->isModerator($userID)) {
+        }
+        $role = $this->get_forum_role($userID);
+        if ($role === 'administrator') {
+            return __('Administrator', 'asgaros-forum');
+        } else if ($role === 'moderator') {
             return __('Moderator', 'asgaros-forum');
-        } else if ($this->isBanned($userID)) {
+        } else if ($role === 'banned') {
             return __('Banned', 'asgaros-forum');
         } else {
             return __('User', 'asgaros-forum');
@@ -117,13 +199,13 @@ class AsgarosForumPermissions {
     }
 
     public function get_forum_role($user_id) {
-        $role = get_user_meta($user_id, 'asgarosforum_role', true);
-
-        if (!empty($role)) {
-            return $role;
+        $uid = (int) $user_id;
+        if (!isset($this->forum_role_cache[$uid])) {
+            $role                         = get_user_meta($uid, 'asgarosforum_role', true);
+            $this->forum_role_cache[$uid] = !empty($role) ? $role : 'normal';
         }
 
-        return 'normal';
+        return $this->forum_role_cache[$uid];
     }
 
     public function set_forum_role($user_id, $role) {
@@ -418,25 +500,23 @@ class AsgarosForumPermissions {
             return false;
         }
 
-        // Disallow when user is banned.
-        if ($this->isBanned($user_id)) {
+        // Disallow when user is banned or not a moderator before hitting the database.
+        if ($this->isBanned($user_id) || !$this->isModerator($user_id)) {
             return false;
         }
 
 		// Disallow when this is a private forum.
-		$forum_id = $this->asgarosforum->db->get_var("SELECT parent_id FROM {$this->asgarosforum->tables->topics} WHERE id = {$topic_id};");
+		if ($this->asgarosforum->current_topic && (int) $this->asgarosforum->current_topic === (int) $topic_id && $this->asgarosforum->current_forum) {
+			$forum_id = $this->asgarosforum->current_forum;
+		} else {
+			$forum_id = $this->asgarosforum->db->get_var($this->asgarosforum->db->prepare("SELECT parent_id FROM {$this->asgarosforum->tables->topics} WHERE id = %d;", $topic_id));
+		}
 
 		if ($this->asgarosforum->private->is_private_forum($forum_id)) {
 			return false;
 		}
 
-        // Allow when user is moderator.
-        if ($this->isModerator($user_id)) {
-            return true;
-        }
-
-        // Otherwise disallow.
-        return false;
+        return true;
     }
 
     // Check if a user can ban another user.
@@ -667,31 +747,83 @@ class AsgarosForumPermissions {
         return $output;
 	}
 
+    private $role_counts_cache = null;
+    public function get_role_counts() {
+        if ($this->role_counts_cache !== null) {
+            return $this->role_counts_cache;
+        }
+
+        global $wpdb;
+        $cap_key = $wpdb->get_blog_prefix().'capabilities';
+
+        $total_users = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users} WHERE user_status = 0;");
+
+        $siteadmin_ids = $wpdb->get_col(
+            $wpdb->prepare(
+                "SELECT DISTINCT um.user_id FROM {$wpdb->usermeta} AS um INNER JOIN {$wpdb->users} AS u ON u.ID = um.user_id WHERE u.user_status = 0 AND um.meta_key = %s AND um.meta_value LIKE %s;",
+                $cap_key,
+                '%"administrator"%'
+            )
+        );
+        $siteadmin_map = !empty($siteadmin_ids) ? array_flip($siteadmin_ids) : array();
+
+        $role_rows = $wpdb->get_results(
+            "SELECT um.user_id, um.meta_value FROM {$wpdb->usermeta} AS um INNER JOIN {$wpdb->users} AS u ON u.ID = um.user_id WHERE u.user_status = 0 AND um.meta_key = 'asgarosforum_role';"
+        );
+
+        $counts = array(
+            'normal'        => 0,
+            'moderator'     => 0,
+            'administrator' => count($siteadmin_map),
+            'banned'        => 0,
+        );
+        $non_normal = $siteadmin_map;
+
+        if (!empty($role_rows)) {
+            foreach ($role_rows as $row) {
+                $uid = $row->user_id;
+                $non_normal[$uid] = true;
+                if (isset($siteadmin_map[$uid])) {
+                    continue;
+                }
+                if ($row->meta_value === 'moderator') {
+                    ++$counts['moderator'];
+                } else if ($row->meta_value === 'administrator') {
+                    ++$counts['administrator'];
+                } else if ($row->meta_value === 'banned') {
+                    ++$counts['banned'];
+                }
+            }
+        }
+
+        $counts['normal']        = max(0, $total_users - count($non_normal));
+        $this->role_counts_cache = $counts;
+
+        return $counts;
+    }
+
     public function permission_views($views) {
         $views['forum-user-role'] = '<b>'.__('Forum Roles:', 'asgaros-forum').'</b>&nbsp;';
+        $counts                   = $this->get_role_counts();
 
         // Normal users.
-        $users                     = $this->get_users_by_role('normal');
         $cssClass                  = (!empty($_GET['forum-user-role']) && $_GET['forum-user-role'] == 'normal') ? 'class="current"' : '';
-        $views['forum-user-role'] .= '<a '.$cssClass.' href="'.admin_url('users.php?forum-user-role=normal').'">'.__('Users', 'asgaros-forum').'</a> ('.count($users).')';
+        $views['forum-user-role'] .= '<a '.$cssClass.' href="'.admin_url('users.php?forum-user-role=normal').'">'.__('Users', 'asgaros-forum').'</a> ('.$counts['normal'].')';
 
         // Moderators.
-        $users                     = $this->get_users_by_role('moderator');
         $cssClass                  = (!empty($_GET['forum-user-role']) && $_GET['forum-user-role'] == 'moderator') ? 'class="current"' : '';
         $views['forum-user-role'] .= '&nbsp;|&nbsp;';
-        $views['forum-user-role'] .= '<a '.$cssClass.' href="'.admin_url('users.php?forum-user-role=moderator').'">'.__('Moderators', 'asgaros-forum').'</a> ('.count($users).')';
+        $views['forum-user-role'] .= '<a '.$cssClass.' href="'.admin_url('users.php?forum-user-role=moderator').'">'.__('Moderators', 'asgaros-forum').'</a> ('.$counts['moderator'].')';
 
         // Administrators.
-        $users                     = $this->get_users_by_role('administrator');
         $cssClass                  = (!empty($_GET['forum-user-role']) && $_GET['forum-user-role'] == 'administrator') ? 'class="current"' : '';
         $views['forum-user-role'] .= '&nbsp;|&nbsp;';
-        $views['forum-user-role'] .= '<a '.$cssClass.' href="'.admin_url('users.php?forum-user-role=administrator').'">'.__('Administrators', 'asgaros-forum').'</a> ('.count($users).')';
+        $views['forum-user-role'] .= '<a '.$cssClass.' href="'.admin_url('users.php?forum-user-role=administrator').'">'.__('Administrators', 'asgaros-forum').'</a> ('.$counts['administrator'].')';
 
         // Banned.
-        $users                     = $this->get_users_by_role('banned');
         $cssClass                  = (!empty($_GET['forum-user-role']) && $_GET['forum-user-role'] == 'banned') ? 'class="current"' : '';
         $views['forum-user-role'] .= '&nbsp;|&nbsp;';
-        $views['forum-user-role'] .= '<a '.$cssClass.' href="'.admin_url('users.php?forum-user-role=banned').'">'.__('Banned', 'asgaros-forum').'</a> ('.count($users).')';
+        $views['forum-user-role'] .= '<a '.$cssClass.' href="'.admin_url('users.php?forum-user-role=banned').'">'.__('Banned', 'asgaros-forum').'</a> ('.$counts['banned'].')';
 
 		return $views;
 	}

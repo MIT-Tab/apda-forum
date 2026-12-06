@@ -6,19 +6,28 @@ if (!defined('ABSPATH')) {
 
 class AsgarosForumReactions {
     private $asgarosforum   = null;
-    private $reactions_list = array();
-    private $post_reactions = array();
+    private $reactions_list   = array();
+    private $post_reactions   = array();
+    private $initialized      = false;
+    private $ordered_keys     = array();
+    private $reaction_meta    = array();
+    private $picker_prefix    = '';
 
     public function __construct($asgarosForumObject) {
         $this->asgarosforum = $asgarosForumObject;
 
-        add_action('init', array($this, 'initialize'));
-        add_action('asgarosforum_prepare_topic', array($this, 'prepare'));
-        add_action('asgarosforum_prepare_post', array($this, 'prepare'));
         add_action('rest_api_init', array($this, 'initialize_routes'));
     }
 
+    private function ensure_initialized() {
+        if (!$this->initialized) {
+            $this->initialize();
+        }
+    }
+
     public function initialize() {
+        $this->initialized    = true;
+        $this->reactions_list = array();
         // Stable ASCII keys preserve existing votes and work with any database charset.
         $emojis = array(
             'up' => array('👍', __('Thumbs up', 'asgaros-forum')),
@@ -60,6 +69,29 @@ class AsgarosForumReactions {
                 );
             });
         }
+
+        // Precompute ordered keys and static escaped markup fragments once instead of per post.
+        $this->ordered_keys  = array();
+        $this->reaction_meta = array();
+        foreach (array_unique(array_merge(array('down', 'up'), array_keys($this->reactions_list))) as $key) {
+            if (!isset($this->reactions_list[$key])) {
+                continue;
+            }
+            $this->ordered_keys[]      = $key;
+            $reaction                  = $this->reactions_list[$key];
+            $is_vote                   = ($key === 'up' || $key === 'down');
+            $this->reaction_meta[$key] = array(
+                'is_vote'   => $is_vote,
+                'key_attr'  => esc_attr($key),
+                'text'      => $reaction['screen_reader_text'],
+                'text_attr' => esc_attr($reaction['screen_reader_text']),
+                'icon_html' => $is_vote ? '<i aria-hidden="true" class="fas fa-thumbs-'.esc_attr($key).'"></i>' : $this->reaction_icon($reaction),
+                'raw_icon'  => $this->reaction_icon($reaction),
+            );
+        }
+        $add_label           = esc_attr__('Add reaction', 'asgaros-forum');
+        $choose_label        = esc_attr__('Choose a reaction', 'asgaros-forum');
+        $this->picker_prefix = '<details class="reaction-picker"><summary aria-label="'.$add_label.'" title="'.$add_label.'"><span aria-hidden="true">+</span></summary><div class="reaction-picker-options" role="group" aria-label="'.$choose_label.'">';
     }
 
     public function prepare() {
@@ -69,28 +101,75 @@ class AsgarosForumReactions {
         }
     }
 
+    // Loads all reactions for a specific batch of post IDs (indexed PK lookup, no join).
+    public function load_reactions_for_posts(array $post_ids) {
+        $this->post_reactions = array();
+        $ids                  = array();
+        foreach ($post_ids as $pid) {
+            $pid = (int) $pid;
+            if ($pid > 0) {
+                $ids[$pid] = $pid;
+            }
+        }
+
+        if (empty($ids)) {
+            return;
+        }
+
+        $reactions = $this->asgarosforum->db->get_results(
+            "SELECT post_id, user_id, reaction FROM {$this->asgarosforum->tables->reactions} WHERE post_id IN (".implode(',', $ids).');'
+        );
+
+        $user_ids = array();
+        if (!empty($reactions)) {
+            foreach ($reactions as $reaction) {
+                $this->post_reactions[$reaction->post_id][$reaction->reaction][] = $reaction->user_id;
+                $uid                                                             = (int) $reaction->user_id;
+                if ($uid > 0) {
+                    $user_ids[$uid] = $uid;
+                }
+            }
+        }
+
+        if (!empty($user_ids) && $this->asgarosforum->options['reactions_show_names']) {
+            $this->asgarosforum->prime_plain_usernames(array_values($user_ids));
+        }
+    }
+
     // Loads all reactions for the given topic.
     public function load_reactions($topic_id) {
         if ($topic_id) {
             $this->post_reactions = array();
 
-            $reactions = $this->asgarosforum->db->get_results("SELECT r.* FROM {$this->asgarosforum->tables->reactions} AS r, {$this->asgarosforum->tables->posts} AS p WHERE p.parent_id = {$topic_id} AND p.id = r.post_id;");
+            $reactions = $this->asgarosforum->db->get_results(
+                $this->asgarosforum->db->prepare(
+                    "SELECT r.post_id, r.user_id, r.reaction FROM {$this->asgarosforum->tables->reactions} AS r INNER JOIN {$this->asgarosforum->tables->posts} AS p ON p.id = r.post_id WHERE p.parent_id = %d;",
+                    $topic_id
+                )
+            );
 
+            $user_ids = array();
             foreach ($reactions as $reaction) {
-                if (!isset($this->post_reactions[$reaction->post_id])) {
-                    $this->post_reactions[$reaction->post_id] = array();
-                }
-
-                if (!isset($this->post_reactions[$reaction->post_id][$reaction->reaction])) {
-                    $this->post_reactions[$reaction->post_id][$reaction->reaction] = array();
-                }
-
                 $this->post_reactions[$reaction->post_id][$reaction->reaction][] = $reaction->user_id;
+                $uid                                                             = (int) $reaction->user_id;
+                if ($uid > 0) {
+                    $user_ids[$uid] = $uid;
+                }
+            }
+
+            if (!empty($user_ids) && $this->asgarosforum->options['reactions_show_names']) {
+                $this->asgarosforum->prime_plain_usernames(array_values($user_ids));
             }
         }
     }
 
+    private $routes_registered = false;
+
     public function initialize_routes() {
+        if ($this->routes_registered) {
+            return;
+        }
+        $this->routes_registered = true;
         if ($this->asgarosforum->options['enable_reactions']) {
             register_rest_route(
                 'asgaros-forum/v1',
@@ -113,27 +192,57 @@ class AsgarosForumReactions {
         if (is_user_logged_in()) {
 			$post_id = absint($data['post_id']);
 
-            // Get post object.
-            $post_object = $this->asgarosforum->content->get_post($post_id);
+            // Load post + topic + forum access context in 1 single PK join (skipping correlated author_posts count).
+            $ctx = $this->asgarosforum->db->get_row(
+                $this->asgarosforum->db->prepare(
+                    "SELECT p.id, p.parent_id, p.author_id,
+                            t.parent_id AS forum_id, t.approved AS topic_approved, t.author_id AS topic_author_id,
+                            f.parent_id AS category_id, f.forum_status
+                     FROM {$this->asgarosforum->tables->posts} AS p
+                     INNER JOIN {$this->asgarosforum->tables->topics} AS t ON t.id = p.parent_id
+                     INNER JOIN {$this->asgarosforum->tables->forums} AS f ON f.id = t.parent_id
+                     WHERE p.id = %d;",
+                    $post_id
+                )
+            );
 
             // Apply the same access checks as the forum before returning reaction names.
-            if ($post_object && $this->can_react($post_object)) {
-                // Load reactions.
-                $this->load_reactions($post_object->parent_id);
+            if ($ctx && $this->can_react_context($ctx)) {
+                $this->ensure_initialized();
+                // Change reaction using the already-validated context.
+                $response['status'] = $this->reaction_change($post_id, get_current_user_id(), $data['reaction'], $ctx->author_id, $ctx);
 
-                // Change reaction.
-                $response['status'] = $this->reaction_change($post_id, get_current_user_id(), $data['reaction'], $post_object->author_id);
-
-                // Reload reactions.
-                $this->load_reactions($post_object->parent_id);
+                // Load reactions for only this post.
+                $this->load_reactions_for_posts(array($post_id));
 
                 // Build updated reactions for posts.
-                $response['data']['reactions'] = $this->render_reactions($post_id, $post_object->author_id);
+                $response['data']['reactions'] = $this->render_reactions($post_id, $ctx->author_id);
                 $response['data']['summary']   = ($this->asgarosforum->options['reactions_show_names']) ? $this->render_reactions_summary($post_id) : '';
             }
         }
 
         return new WP_REST_Response($response, 200);
+    }
+
+    private function can_react_context($ctx) {
+        $user_id = get_current_user_id();
+        if (!$this->asgarosforum->options['enable_reactions'] || !$user_id || $this->asgarosforum->permissions->isBanned($user_id)) {
+            return false;
+        }
+        if (!$this->asgarosforum->permissions->can_access_category($user_id, $ctx->category_id)
+            || !AsgarosForumUserGroups::canUserAccessForumCategory($user_id, $ctx->category_id)
+            || !apply_filters('asgarosforum_filter_check_access', true, $ctx->category_id)) {
+            return false;
+        }
+        if (!$this->asgarosforum->permissions->isModerator($user_id)) {
+            if (!$ctx->topic_approved) {
+                return false;
+            }
+            if ($ctx->forum_status === 'private' && $ctx->topic_author_id != $user_id) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // Renders reactions-area if the reactions-functionality is enabled.
@@ -178,32 +287,31 @@ class AsgarosForumReactions {
     }
 
     public function render_reactions($post_id, $author_id) {
-        $output = '';
-        $votes = '';
+        $this->ensure_initialized();
+        $output      = '';
+        $votes       = '';
+        $current_uid = get_current_user_id();
+        $pid_attr    = absint($post_id);
+        $post_map    = isset($this->post_reactions[$post_id]) ? $this->post_reactions[$post_id] : array();
         // Rendering already occurs inside an authorized topic; REST checks access separately.
-        $can_react = is_user_logged_in() && !$this->asgarosforum->permissions->isBanned(get_current_user_id());
-        foreach (array_unique(array_merge(array('down', 'up'), array_keys($this->reactions_list))) as $key) {
-            if (!isset($this->reactions_list[$key])) {
-                continue;
-            }
-            $reaction = $this->reactions_list[$key];
-            $users = isset($this->post_reactions[$post_id][$key]) ? $this->post_reactions[$post_id][$key] : array();
-            $is_vote = in_array($key, array('up', 'down'), true);
+        $can_react = ($current_uid > 0) && !$this->asgarosforum->permissions->isBanned($current_uid);
+        foreach ($this->ordered_keys as $key) {
+            $meta    = $this->reaction_meta[$key];
+            $users   = isset($post_map[$key]) ? $post_map[$key] : array();
+            $is_vote = $meta['is_vote'];
             if (!$users && !$is_vote) {
                 continue;
             }
-            $active = in_array(get_current_user_id(), $users);
-            $label = $reaction['screen_reader_text'].' ('.number_format_i18n(count($users)).')';
-            $attributes = ' class="reaction-pill'.($is_vote ? ' reaction-vote reaction-'.$key : '').($active ? ' reaction-active' : '').'" aria-label="'.esc_attr($label).'"';
-            $attributes .= ' title="'.esc_attr($label).'"';
+            $cnt        = count($users);
+            $cnt_i18n   = ($cnt < 1000) ? (string) $cnt : number_format_i18n($cnt);
+            $active     = ($current_uid > 0 && $cnt > 0) && in_array($current_uid, $users);
+            $label_attr = esc_attr($meta['text'].' ('.$cnt_i18n.')');
+            $attributes = ' class="reaction-pill'.($is_vote ? ' reaction-vote reaction-'.$key : '').($active ? ' reaction-active' : '').'" aria-label="'.$label_attr.'" title="'.$label_attr.'"';
             if ($can_react) {
-                $item = '<button type="button"'.$attributes.' aria-pressed="'.($active ? 'true' : 'false').'" data-post-id="'.absint($post_id).'" data-reaction="'.esc_attr($key).'">';
+                $item = '<button type="button"'.$attributes.' aria-pressed="'.($active ? 'true' : 'false').'" data-post-id="'.$pid_attr.'" data-reaction="'.$meta['key_attr'].'">'.$meta['icon_html'].'<span class="reaction-count">'.$cnt_i18n.'</span></button>';
             } else {
-                $item = '<span'.$attributes.'>';
+                $item = '<span'.$attributes.'>'.$meta['icon_html'].'<span class="reaction-count">'.$cnt_i18n.'</span></span>';
             }
-            $icon = $is_vote ? '<i aria-hidden="true" class="fas fa-thumbs-'.esc_attr($key).'"></i>' : $this->reaction_icon($reaction);
-            $item .= $icon.'<span class="reaction-count">'.number_format_i18n(count($users)).'</span>';
-            $item .= $can_react ? '</button>' : '</span>';
             if ($is_vote) {
                 $votes .= $item;
             } else {
@@ -211,16 +319,16 @@ class AsgarosForumReactions {
             }
         }
         $other_reactions = $output;
-        $output = $votes;
+        $output          = $votes;
         if ($can_react) {
-            $output .= '<details class="reaction-picker"><summary aria-label="'.esc_attr__('Add reaction', 'asgaros-forum').'" title="'.esc_attr__('Add reaction', 'asgaros-forum').'"><span aria-hidden="true">+</span></summary>';
-            $output .= '<div class="reaction-picker-options" role="group" aria-label="'.esc_attr__('Choose a reaction', 'asgaros-forum').'">';
-            foreach ($this->reactions_list as $key => $reaction) {
-                if (in_array($key, array('up', 'down'), true)) {
+            $output .= $this->picker_prefix;
+            foreach ($this->ordered_keys as $key) {
+                $meta = $this->reaction_meta[$key];
+                if ($meta['is_vote']) {
                     continue;
                 }
-                $users = isset($this->post_reactions[$post_id][$key]) ? $this->post_reactions[$post_id][$key] : array();
-                $output .= '<button type="button" data-post-id="'.absint($post_id).'" data-reaction="'.esc_attr($key).'" aria-pressed="'.(in_array(get_current_user_id(), $users) ? 'true' : 'false').'" title="'.esc_attr($reaction['screen_reader_text']).'" aria-label="'.esc_attr($reaction['screen_reader_text']).'">'.$this->reaction_icon($reaction).'</button>';
+                $pressed = (!empty($post_map[$key]) && in_array($current_uid, $post_map[$key])) ? 'true' : 'false';
+                $output .= '<button type="button" data-post-id="'.$pid_attr.'" data-reaction="'.$meta['key_attr'].'" aria-pressed="'.$pressed.'" title="'.$meta['text_attr'].'" aria-label="'.$meta['text_attr'].'">'.$meta['raw_icon'].'</button>';
             }
             $output .= '</div></details>';
         }
@@ -242,7 +350,12 @@ class AsgarosForumReactions {
 
     // Renders a summary of given reactions.
     public function render_reactions_summary($post_id) {
+        $this->ensure_initialized();
         $output = '';
+
+        if (empty($this->post_reactions[$post_id])) {
+            return '';
+        }
 
         // Build arrays with names.
         $reaction_names         = array();
@@ -253,8 +366,10 @@ class AsgarosForumReactions {
                 $reaction_names_grouped[$key] = array();
 
                 foreach ($this->post_reactions[$post_id][$key] as $userId) {
-                    $reaction_names[$userId]         = esc_html($this->asgarosforum->get_plain_username($userId));
-                    $reaction_names_grouped[$key][] = esc_html($this->asgarosforum->get_plain_username($userId));
+                    if (!isset($reaction_names[$userId])) {
+                        $reaction_names[$userId] = esc_html($this->asgarosforum->get_plain_username($userId));
+                    }
+                    $reaction_names_grouped[$key][] = $reaction_names[$userId];
                 }
             }
         }
@@ -294,36 +409,30 @@ class AsgarosForumReactions {
         return $output;
     }
 
-    public function reaction_change($post_id, $user_id, $reaction, $author_id) {
-        // Only add a reaction when the post exists ...
-        if (!$this->asgarosforum->content->post_exists($post_id)) {
+    public function reaction_change($post_id, $user_id, $reaction, $author_id, $validated_post = null) {
+        $this->ensure_initialized();
+
+        // Check cheap conditions before hitting the database.
+        if (!is_user_logged_in() || empty($reaction) || !isset($this->reactions_list[$reaction])) {
             return false;
         }
 
-        // ... and the user is logged in ...
-        if (!is_user_logged_in()) {
+        if ($user_id != get_current_user_id()) {
             return false;
         }
 
-        // ... and the user is not banned ...
-        if ($this->asgarosforum->permissions->isBanned($user_id)) {
-            return false;
+        if ($validated_post !== null) {
+            $post = $validated_post;
+        } else {
+            if ($this->asgarosforum->permissions->isBanned($user_id)) {
+                return false;
+            }
+            $post = $this->asgarosforum->content->get_post($post_id);
+            if (!$post || !$this->can_react($post)) {
+                return false;
+            }
         }
 
-        // ... and the reaction is not empty ...
-        if (empty($reaction)) {
-            return false;
-        }
-
-        // ... and when it is a valid reaction ...
-        if (!isset($this->reactions_list[$reaction])) {
-            return false;
-        }
-
-        $post = $this->asgarosforum->content->get_post($post_id);
-        if ($user_id != get_current_user_id() || !$post || !$this->can_react($post)) {
-            return false;
-        }
         // Check the exact emoji in the database, not a cached first reaction.
         $exists = $this->asgarosforum->db->get_var($this->asgarosforum->db->prepare(
             "SELECT user_id FROM {$this->asgarosforum->tables->reactions} WHERE post_id = %d AND user_id = %d AND reaction = %s",
@@ -403,6 +512,12 @@ class AsgarosForumReactions {
     }
 
     public function get_reactions_received($user_id, $reaction) {
-        return $this->asgarosforum->db->get_var("SELECT COUNT(*) FROM {$this->asgarosforum->tables->reactions} AS r, {$this->asgarosforum->tables->posts} AS p WHERE r.post_id = p.id AND p.author_id = {$user_id} AND r.reaction = '{$reaction}';");
+        return $this->asgarosforum->db->get_var(
+            $this->asgarosforum->db->prepare(
+                "SELECT COUNT(*) FROM {$this->asgarosforum->tables->reactions} WHERE author_id = %d AND reaction = %s;",
+                $user_id,
+                $reaction
+            )
+        );
     }
 }

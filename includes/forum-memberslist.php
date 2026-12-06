@@ -9,6 +9,8 @@ class AsgarosForumMembersList {
     public $filter_type   = 'role';
     public $filter_name   = 'all';
     public $memberslist   = array();
+    public $members_total = null;
+    private $members_paged = false;
 
     public function __construct($asgarosForumObject) {
         $this->asgarosforum = $asgarosForumObject;
@@ -60,8 +62,98 @@ class AsgarosForumMembersList {
                 }
             }
 
-            $this->memberslist = $this->get_members();
+            $this->load_members_page();
         }
+    }
+
+    private function load_members_page() {
+        global $wpdb;
+
+        $where   = array('u.user_status = 0');
+        $cap_key = $wpdb->get_blog_prefix().'capabilities';
+        $admin_like = '%"administrator"%';
+
+        if ($this->filter_type === 'group') {
+            $group_user_ids = AsgarosForumUserGroups::get_ids_of_users_in_usergroup($this->filter_name);
+            if (empty($group_user_ids)) {
+                $this->memberslist   = array();
+                $this->members_total = 0;
+                $this->members_paged = true;
+                return;
+            }
+            $where[] = 'u.ID IN ('.implode(',', array_map('intval', $group_user_ids)).')';
+        } else if ($this->filter_type === 'role') {
+            switch ($this->filter_name) {
+                case 'normal':
+                    $where[] = "NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS umr WHERE umr.user_id = u.ID AND umr.meta_key = 'asgarosforum_role')";
+                    $where[] = $wpdb->prepare(
+                        "NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS umc WHERE umc.user_id = u.ID AND umc.meta_key = %s AND umc.meta_value LIKE %s)",
+                        $cap_key,
+                        $admin_like
+                    );
+                    break;
+                case 'moderator':
+                    $where[] = "EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS umr WHERE umr.user_id = u.ID AND umr.meta_key = 'asgarosforum_role' AND umr.meta_value = 'moderator')";
+                    $where[] = $wpdb->prepare(
+                        "NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS umc WHERE umc.user_id = u.ID AND umc.meta_key = %s AND umc.meta_value LIKE %s)",
+                        $cap_key,
+                        $admin_like
+                    );
+                    break;
+                case 'administrator':
+                    $where[] = $wpdb->prepare(
+                        "(EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS umr WHERE umr.user_id = u.ID AND umr.meta_key = 'asgarosforum_role' AND umr.meta_value = 'administrator') OR EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS umc WHERE umc.user_id = u.ID AND umc.meta_key = %s AND umc.meta_value LIKE %s))",
+                        $cap_key,
+                        $admin_like
+                    );
+                    break;
+                case 'banned':
+                    $where[] = "EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS umr WHERE umr.user_id = u.ID AND umr.meta_key = 'asgarosforum_role' AND umr.meta_value = 'banned')";
+                    $where[] = $wpdb->prepare(
+                        "NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS umc WHERE umc.user_id = u.ID AND umc.meta_key = %s AND umc.meta_value LIKE %s)",
+                        $cap_key,
+                        $admin_like
+                    );
+                    break;
+            }
+        }
+
+        if ($this->asgarosforum->options['memberslist_filter_siteadmins']) {
+            $where[] = $wpdb->prepare(
+                "NOT EXISTS (SELECT 1 FROM {$wpdb->usermeta} AS umsa WHERE umsa.user_id = u.ID AND umsa.meta_key = %s AND umsa.meta_value LIKE %s)",
+                $cap_key,
+                $admin_like
+            );
+        }
+
+        $where_sql           = implode(' AND ', $where);
+        $this->members_total = (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users} AS u WHERE {$where_sql};");
+        $this->members_paged = true;
+
+        if ($this->members_total === 0) {
+            $this->memberslist = array();
+            return;
+        }
+
+        $per_page = max(1, (int) $this->asgarosforum->options['members_per_page']);
+        $start    = $this->asgarosforum->current_page * $per_page;
+
+        $this->memberslist = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT u.ID, u.display_name, u.user_nicename, COALESCE(pc.counter, 0) AS forum_posts
+                 FROM {$wpdb->users} AS u
+                 LEFT JOIN (
+                     SELECT author_id, COUNT(id) AS counter
+                     FROM {$this->asgarosforum->tables->posts}
+                     GROUP BY author_id
+                 ) AS pc ON pc.author_id = u.ID
+                 WHERE {$where_sql}
+                 ORDER BY COALESCE(pc.counter, 0) DESC, LOWER(u.display_name) ASC
+                 LIMIT %d, %d;",
+                $start,
+                $per_page
+            )
+        );
     }
 
     public function show_memberslist_link() {
@@ -110,42 +202,35 @@ class AsgarosForumMembersList {
                 echo '<div class="filter-name">'.esc_html__('Roles:', 'asgaros-forum').'</div>';
                 echo '<div class="filter-options">';
                     $this->render_filter_option('role', 'all', esc_html__('All Users', 'asgaros-forum'));
+                    $role_counts = $this->asgarosforum->permissions->get_role_counts();
 
-                    if ($this->is_filter_available('normal')) {
-                        $users = $this->asgarosforum->permissions->get_users_by_role('normal');
-
-                        if (count($users) > 0) {
-                            echo '&nbsp;&middot;&nbsp;';
-                            $this->render_filter_option('role', 'normal', esc_html__('Users', 'asgaros-forum'));
-                        }
+                    if ($this->is_filter_available('normal') && $role_counts['normal'] > 0) {
+                        echo '&nbsp;&middot;&nbsp;';
+                        $this->render_filter_option('role', 'normal', esc_html__('Users', 'asgaros-forum'));
                     }
 
-                    if ($this->is_filter_available('moderator')) {
-                        $users = $this->asgarosforum->permissions->get_users_by_role('moderator');
-
-                        if (count($users) > 0) {
-                            echo '&nbsp;&middot;&nbsp;';
-                            $this->render_filter_option('role', 'moderator', esc_html__('Moderators', 'asgaros-forum'));
-                        }
+                    if ($this->is_filter_available('moderator') && $role_counts['moderator'] > 0) {
+                        echo '&nbsp;&middot;&nbsp;';
+                        $this->render_filter_option('role', 'moderator', esc_html__('Moderators', 'asgaros-forum'));
                     }
 
                     if ($this->is_filter_available('administrator')) {
-                        $users = $this->asgarosforum->permissions->get_users_by_role('administrator');
-                        $users = $this->maybe_filter_siteadmins($users);
+                        $has_admins = $role_counts['administrator'] > 0;
+                        if ($has_admins && $this->asgarosforum->options['memberslist_filter_siteadmins']) {
+                            $users      = $this->asgarosforum->permissions->get_users_by_role('administrator');
+                            $users      = $this->maybe_filter_siteadmins($users);
+                            $has_admins = count($users) > 0;
+                        }
 
-                        if (count($users) > 0) {
+                        if ($has_admins) {
                             echo '&nbsp;&middot;&nbsp;';
                             $this->render_filter_option('role', 'administrator', esc_html__('Administrators', 'asgaros-forum'));
                         }
                     }
 
-                    if ($this->is_filter_available('banned')) {
-                        $users = $this->asgarosforum->permissions->get_users_by_role('banned');
-
-                        if (count($users) > 0) {
-                            echo '&nbsp;&middot;&nbsp;';
-                            $this->render_filter_option('role', 'banned', esc_html__('Banned', 'asgaros-forum'));
-                        }
+                    if ($this->is_filter_available('banned') && $role_counts['banned'] > 0) {
+                        echo '&nbsp;&middot;&nbsp;';
+                        $this->render_filter_option('role', 'banned', esc_html__('Banned', 'asgaros-forum'));
                     }
                 echo '</div>';
             echo '</div>';
@@ -207,10 +292,31 @@ class AsgarosForumMembersList {
         if (empty($data)) {
             $this->asgarosforum->render_notice(__('No users found!', 'asgaros-forum'));
         } else {
-            $start = $this->asgarosforum->current_page * $this->asgarosforum->options['members_per_page'];
-            $end   = $this->asgarosforum->options['members_per_page'];
+            if ($this->members_paged) {
+                $dataSliced = $data;
+            } else {
+                $start      = $this->asgarosforum->current_page * $this->asgarosforum->options['members_per_page'];
+                $end        = $this->asgarosforum->options['members_per_page'];
+                $dataSliced = array_slice($data, $start, $end);
+            }
 
-            $dataSliced = array_slice($data, $start, $end);
+            // Batch-prime WP users, usermeta, profile slugs, and usergroups for the displayed page.
+            $member_ids    = array();
+            $profile_slugs = array();
+            foreach ($dataSliced as $el) {
+                $uid          = (int) $el->ID;
+                $member_ids[] = $uid;
+                if (!empty($el->user_nicename)) {
+                    $profile_slugs[$uid] = $el->user_nicename;
+                }
+            }
+            if (!empty($member_ids)) {
+                cache_users($member_ids);
+                AsgarosForumUserGroups::preload_user_groups($member_ids);
+            }
+            if (!empty($profile_slugs)) {
+                $this->asgarosforum->rewrite->prime_slug_cache('profile', $profile_slugs);
+            }
 
             foreach ($dataSliced as $element) {
                 $userOnline = ($this->asgarosforum->online->is_user_online($element->ID)) ? 'user-online' : 'user-offline';
