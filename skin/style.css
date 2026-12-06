@@ -2173,3 +2173,9 @@
 #af-wrapper .fas {
 	font-weight: 900;
 }
+
+/* PJAX LOADING FEEDBACK */
+#af-wrapper.af-pjax-loading {
+	opacity: 0.72;
+	transition: opacity 120ms ease;
+}

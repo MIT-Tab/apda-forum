@@ -705,6 +705,15 @@ class AsgarosForumContent {
         $query_answers = "SELECT (COUNT(*) - 1) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = t.id";
 
         if ($query_order === $default_order && !has_filter('asgarosforum_overwrite_get_sticky_topics_query')) {
+            $can_cache = !has_filter('asgarosforum_filter_get_threads');
+            $cache_key = 'sticky_f'.((int) $forum_id).'_c'.md5($ids_categories);
+            if ($can_cache) {
+                $cached = AsgarosForumCache::get('content', $cache_key, $found);
+                if ($found && is_array($cached)) {
+                    return $cached;
+                }
+            }
+
             // Fetch sticky topics first (tiny set via KEY parent_approved_sticky) to avoid scanning all forum posts.
             $results = $this->asgarosforum->db->get_results(
                 $this->asgarosforum->db->prepare(
@@ -745,6 +754,10 @@ class AsgarosForumContent {
                 });
             }
 
+            if ($can_cache) {
+                AsgarosForumCache::set('content', $cache_key, is_array($results) ? $results : array(), 300);
+            }
+
             $results = apply_filters('asgarosforum_filter_get_threads', $results);
 
             return $results;
@@ -778,6 +791,22 @@ class AsgarosForumContent {
         // Build query for calculating answers.
         $query_answers = "SELECT (COUNT(*) - 1) FROM {$this->asgarosforum->tables->posts} WHERE parent_id = t.id";
 
+        $can_cache = (
+            $query_order === $default_order
+            && !has_filter('asgarosforum_overwrite_get_topics_query')
+            && !has_filter('asgarosforum_filter_get_threads')
+            && (int) $topic_offset >= 0
+            && (int) $number_of_topics > 0
+            && (int) $topic_offset <= ((int) $number_of_topics * 4)
+        );
+        $cache_key = 'topics_f'.((int) $forum_id).'_o'.((int) $topic_offset).'_n'.((int) $number_of_topics);
+        if ($can_cache) {
+            $cached = AsgarosForumCache::get('content', $cache_key, $found);
+            if ($found && is_array($cached)) {
+                return $cached;
+            }
+        }
+
         if ($query_order === $default_order && !has_filter('asgarosforum_overwrite_get_topics_query')) {
             // Pre-aggregate post stats for this forum using KEY forum_id_id instead of 2 correlated subqueries per topic.
             $query = $this->asgarosforum->db->prepare(
@@ -804,6 +833,9 @@ class AsgarosForumContent {
         }
 
         $results = $this->asgarosforum->db->get_results($query);
+        if ($can_cache) {
+            AsgarosForumCache::set('content', $cache_key, is_array($results) ? $results : array(), 300);
+        }
         $results = apply_filters('asgarosforum_filter_get_threads', $results);
 
         return $results;

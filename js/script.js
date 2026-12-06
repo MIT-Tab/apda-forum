@@ -6,12 +6,21 @@ window.FontAwesomeConfig = {
 (function() {
     'use strict';
 
+    var PARTIAL_TTL_MS = 15000;
+    var PARTIAL_MAX_ENTRIES = 24;
+    var PREFETCH_MAX_CONCURRENT = 2;
+    var BLOCKED_URL_PATTERN = /(_wpnonce=|delete_topic=|remove_post=|move_topic=|sticky_topic=|unsticky_topic=|open_topic=|close_topic=|approve_topic=|subscribe_|unsubscribe_|report_|markallread|addtopic|addpost|editpost|movetopic|reply=1|newtopic=1|wp-login|wp-admin|logout|feed=)/i;
+
     function onReady(fn) {
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', fn, { once: true });
         } else {
             fn();
         }
+    }
+
+    function getWrapper() {
+        return document.getElementById('af-wrapper');
     }
 
     function sendTopicVisitBeacon(topicId) {
@@ -30,25 +39,431 @@ window.FontAwesomeConfig = {
         }).catch(function() {});
     }
 
-    onReady(function() {
-        var wrapper = document.getElementById('af-wrapper');
+    function activateSpeculativeVisit(wrapper) {
         if (!wrapper) {
             return;
         }
-
-        // If this topic was prerendered/prefetched speculatively, record the visit + read marker only on activation.
         var speculativeTopicId = wrapper.getAttribute('data-speculative-topic-id');
-        if (speculativeTopicId) {
-            if (document.prerendering) {
-                document.addEventListener('prerenderingchange', function() {
-                    sendTopicVisitBeacon(speculativeTopicId);
-                }, { once: true });
-            } else {
+        if (!speculativeTopicId) {
+            return;
+        }
+        wrapper.removeAttribute('data-speculative-topic-id');
+        if (document.prerendering) {
+            document.addEventListener('prerenderingchange', function() {
                 sendTopicVisitBeacon(speculativeTopicId);
+            }, { once: true });
+        } else {
+            sendTopicVisitBeacon(speculativeTopicId);
+        }
+    }
+
+    function normalizeCacheKey(rawUrl) {
+        var parsed = new URL(rawUrl, window.location.href);
+        parsed.hash = '';
+        return parsed.href;
+    }
+
+    onReady(function() {
+        if (!getWrapper()) {
+            return;
+        }
+
+        activateSpeculativeVisit(getWrapper());
+
+        var partialCache = new Map();
+        var prefetchQueue = [];
+        var activePrefetches = 0;
+        var navSeq = 0;
+        var pjaxEnabled = (
+            typeof window.fetch === 'function'
+            && typeof window.DOMParser === 'function'
+            && typeof window.history !== 'undefined'
+            && typeof window.history.pushState === 'function'
+            && (!window.wpApiSettings || window.wpApiSettings.enablePjax !== false)
+        );
+
+        function prunePartialCache() {
+            var now = Date.now();
+            partialCache.forEach(function(entry, key) {
+                if ((now - entry.ts) > PARTIAL_TTL_MS) {
+                    partialCache.delete(key);
+                }
+            });
+            while (partialCache.size > PARTIAL_MAX_ENTRIES) {
+                var oldestKey = partialCache.keys().next().value;
+                partialCache.delete(oldestKey);
             }
         }
 
+        function clearPartialCache() {
+            partialCache.clear();
+        }
+
+        function matchesForumScope(parsed) {
+            var settings = window.wpApiSettings || {};
+            var homePath = typeof settings.forumHomePath === 'string' ? settings.forumHomePath : '';
+            var homeQuery = typeof settings.forumHomeQuery === 'string' ? settings.forumHomeQuery : '';
+
+            if (homeQuery) {
+                if (homePath && parsed.pathname !== homePath) {
+                    return false;
+                }
+                var required = new URLSearchParams(homeQuery);
+                var ok = true;
+                required.forEach(function(val, key) {
+                    if (parsed.searchParams.get(key) !== val) {
+                        ok = false;
+                    }
+                });
+                return ok;
+            }
+
+            var prefix = homePath.replace(/\/+$/, '');
+            if (!prefix) {
+                return true;
+            }
+            return parsed.pathname === prefix || parsed.pathname.indexOf(prefix + '/') === 0;
+        }
+
+        function isPjaxEligible(link, allowSamePath) {
+            if (!pjaxEnabled || !link) {
+                return false;
+            }
+            var wrapper = getWrapper();
+            if (!wrapper || !wrapper.contains(link)) {
+                return false;
+            }
+            var rawHref = link.getAttribute('href');
+            if (!rawHref || rawHref.charAt(0) === '#' || /^(javascript|mailto|tel):/i.test(rawHref)) {
+                return false;
+            }
+            if (link.target && link.target !== '_self') {
+                return false;
+            }
+            if (link.hasAttribute('download') || link.hasAttribute('data-no-pjax') || link.hasAttribute('data-no-prerender')) {
+                return false;
+            }
+            if (
+                link.classList.contains('forum-editor-button')
+                || link.classList.contains('forum-editor-quote-button')
+                || link.classList.contains('delete-forum-post')
+                || link.classList.contains('cancel')
+            ) {
+                return false;
+            }
+            var href = link.href;
+            if (!href || BLOCKED_URL_PATTERN.test(href)) {
+                return false;
+            }
+            try {
+                var parsed = new URL(href, window.location.href);
+                if (parsed.origin !== window.location.origin) {
+                    return false;
+                }
+                if (!matchesForumScope(parsed)) {
+                    return false;
+                }
+                if (!allowSamePath && parsed.pathname === window.location.pathname && parsed.search === window.location.search) {
+                    return false;
+                }
+            } catch (err) {
+                return false;
+            }
+            return true;
+        }
+
+        function fetchPartial(rawUrl, isPrefetch) {
+            var cacheKey = normalizeCacheKey(rawUrl);
+            var headers = {
+                'X-AF-Partial': '1',
+                'X-Requested-With': 'XMLHttpRequest'
+            };
+            if (isPrefetch) {
+                headers['X-AF-Prefetch'] = '1';
+            }
+            return window.fetch(cacheKey, {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: headers
+            }).then(function(res) {
+                if (!res.ok || res.redirected) {
+                    throw new Error('Partial fetch non-OK or redirected');
+                }
+                var ct = res.headers.get('content-type') || '';
+                if (ct.indexOf('application/json') === -1) {
+                    throw new Error('Partial fetch non-JSON');
+                }
+                return res.json();
+            }).then(function(data) {
+                if (!data || data.ok !== true || typeof data.html !== 'string') {
+                    throw new Error('Invalid partial payload');
+                }
+                return data;
+            });
+        }
+
+        function prefetchPartial(rawUrl, immediate) {
+            if (!pjaxEnabled || !rawUrl) {
+                return;
+            }
+            prunePartialCache();
+            var cacheKey;
+            try {
+                cacheKey = normalizeCacheKey(rawUrl);
+            } catch (err) {
+                return;
+            }
+            var existing = partialCache.get(cacheKey);
+            if (existing && (Date.now() - existing.ts) <= PARTIAL_TTL_MS) {
+                return;
+            }
+
+            if (!immediate) {
+                if (prefetchQueue.indexOf(cacheKey) === -1) {
+                    prefetchQueue.push(cacheKey);
+                }
+                drainPrefetchQueue();
+                return;
+            }
+
+            startPrefetch(cacheKey);
+        }
+
+        function startPrefetch(cacheKey) {
+            var existing = partialCache.get(cacheKey);
+            if (existing && (Date.now() - existing.ts) <= PARTIAL_TTL_MS) {
+                return;
+            }
+            var promise = fetchPartial(cacheKey, true).catch(function() {
+                var current = partialCache.get(cacheKey);
+                if (current && current.promise === promise) {
+                    partialCache.delete(cacheKey);
+                }
+                return null;
+            });
+            partialCache.set(cacheKey, { promise: promise, ts: Date.now() });
+        }
+
+        function drainPrefetchQueue() {
+            while (activePrefetches < PREFETCH_MAX_CONCURRENT && prefetchQueue.length > 0) {
+                var nextKey = prefetchQueue.shift();
+                var existing = partialCache.get(nextKey);
+                if (existing && (Date.now() - existing.ts) <= PARTIAL_TTL_MS) {
+                    continue;
+                }
+                activePrefetches++;
+                (function(key) {
+                    var promise = fetchPartial(key, true).catch(function() {
+                        var current = partialCache.get(key);
+                        if (current && current.promise === promise) {
+                            partialCache.delete(key);
+                        }
+                        return null;
+                    }).finally(function() {
+                        activePrefetches = Math.max(0, activePrefetches - 1);
+                        drainPrefetchQueue();
+                    });
+                    partialCache.set(key, { promise: promise, ts: Date.now() });
+                })(nextKey);
+            }
+        }
+
+        function shouldAutoPreload() {
+            if (!pjaxEnabled) {
+                return false;
+            }
+            var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+            if (conn) {
+                if (conn.saveData) {
+                    return false;
+                }
+                if (conn.effectiveType && /2g/i.test(conn.effectiveType)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        function scheduleViewportPrefetch() {
+            if (!shouldAutoPreload()) {
+                return;
+            }
+            var run = function() {
+                var wrapper = getWrapper();
+                if (!wrapper) {
+                    return;
+                }
+                var candidates = wrapper.querySelectorAll('a.forum-title, .topic-name > a, .unread-topic .topic-name > a');
+                var queued = 0;
+                var seen = Object.create(null);
+                for (var i = 0; i < candidates.length && queued < 4; i++) {
+                    var link = candidates[i];
+                    if (!isPjaxEligible(link, false)) {
+                        continue;
+                    }
+                    var key = normalizeCacheKey(link.href);
+                    if (seen[key]) {
+                        continue;
+                    }
+                    seen[key] = true;
+                    prefetchPartial(link.href, false);
+                    queued++;
+                }
+            };
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(run, { timeout: 600 });
+            } else {
+                window.setTimeout(run, 120);
+            }
+        }
+
+        function updateBodyViewClass(view) {
+            if (!view || !document.body) {
+                return;
+            }
+            var cls = document.body.className.split(/\s+/).filter(function(c) {
+                return c && (c === 'asgaros-forum' || c.indexOf('asgaros-forum-') !== 0);
+            });
+            if (cls.indexOf('asgaros-forum') === -1) {
+                cls.push('asgaros-forum');
+            }
+            cls.push('asgaros-forum-' + view);
+            document.body.className = cls.join(' ');
+        }
+
+        function navigatePjax(targetUrl, pushState) {
+            var currentWrapper = getWrapper();
+            if (!pjaxEnabled || !currentWrapper) {
+                window.location.href = targetUrl;
+                return;
+            }
+
+            var mySeq = ++navSeq;
+            var cacheKey;
+            var parsedTarget;
+            try {
+                parsedTarget = new URL(targetUrl, window.location.href);
+                cacheKey = normalizeCacheKey(parsedTarget.href);
+            } catch (err) {
+                window.location.href = targetUrl;
+                return;
+            }
+
+            prunePartialCache();
+            var cached = partialCache.get(cacheKey);
+            var loadingTimer = window.setTimeout(function() {
+                var w = getWrapper();
+                if (w && mySeq === navSeq) {
+                    w.classList.add('af-pjax-loading');
+                }
+            }, 80);
+
+            var dataPromise;
+            if (cached && (Date.now() - cached.ts) <= PARTIAL_TTL_MS) {
+                partialCache.delete(cacheKey);
+                dataPromise = cached.promise.then(function(prefetchedData) {
+                    if (prefetchedData && prefetchedData.ok === true) {
+                        return prefetchedData;
+                    }
+                    return fetchPartial(cacheKey, false);
+                });
+            } else {
+                dataPromise = fetchPartial(cacheKey, false);
+            }
+
+            dataPromise.then(function(data) {
+                window.clearTimeout(loadingTimer);
+                if (mySeq !== navSeq) {
+                    return;
+                }
+                var parsedDoc = new window.DOMParser().parseFromString(data.html, 'text/html');
+                var newWrapper = parsedDoc.getElementById('af-wrapper');
+                var liveWrapper = getWrapper();
+                if (!newWrapper || !liveWrapper) {
+                    window.location.href = targetUrl;
+                    return;
+                }
+
+                liveWrapper.replaceWith(newWrapper);
+                if (data.title) {
+                    document.title = data.title;
+                }
+                updateBodyViewClass(data.view);
+                if (window.wpApiSettings) {
+                    window.wpApiSettings.topicid = data.topicId || 0;
+                }
+                if (pushState) {
+                    window.history.pushState({ afPjax: true, url: parsedTarget.href }, '', parsedTarget.href);
+                }
+
+                activateSpeculativeVisit(newWrapper);
+
+                if (parsedTarget.hash) {
+                    var anchor = document.getElementById(parsedTarget.hash.slice(1));
+                    if (anchor && typeof anchor.scrollIntoView === 'function') {
+                        anchor.scrollIntoView({ behavior: 'auto', block: 'start' });
+                    }
+                } else if (pushState) {
+                    var rect = newWrapper.getBoundingClientRect();
+                    var targetTop = Math.max(0, Math.round(rect.top + window.pageYOffset - 16));
+                    if (window.pageYOffset > targetTop || targetTop < 220) {
+                        window.scrollTo(0, targetTop < 220 ? 0 : targetTop);
+                    }
+                }
+
+                scheduleViewportPrefetch();
+            }).catch(function() {
+                window.clearTimeout(loadingTimer);
+                if (mySeq !== navSeq) {
+                    return;
+                }
+                var liveWrapper = getWrapper();
+                if (liveWrapper) {
+                    liveWrapper.classList.remove('af-pjax-loading');
+                }
+                window.location.href = targetUrl;
+            });
+        }
+
+        if (pjaxEnabled) {
+            try {
+                window.history.replaceState({ afPjax: true, url: window.location.href }, '', window.location.href);
+            } catch (err) {
+                // Ignore history restrictions.
+            }
+
+            window.addEventListener('popstate', function(e) {
+                if (!getWrapper()) {
+                    return;
+                }
+                if (e.state && e.state.afPjax) {
+                    navigatePjax(window.location.href, false);
+                }
+            });
+
+            document.addEventListener('touchstart', function(e) {
+                var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                if (link && isPjaxEligible(link, false)) {
+                    prefetchPartial(link.href, true);
+                }
+            }, { passive: true });
+
+            document.addEventListener('pointerover', function(e) {
+                if (e.pointerType === 'touch') {
+                    return;
+                }
+                var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                if (link && isPjaxEligible(link, false)) {
+                    prefetchPartial(link.href, true);
+                }
+            }, { passive: true });
+
+            scheduleViewportPrefetch();
+        }
+
         function positionReactionPickers() {
+            var wrapper = getWrapper();
+            if (!wrapper) return;
             var forumRect = wrapper.getBoundingClientRect();
             var left = Math.max(8, forumRect.left);
             var right = Math.min(window.innerWidth - 8, forumRect.right);
@@ -64,6 +479,8 @@ window.FontAwesomeConfig = {
         }
 
         function showModal(modalContent) {
+            var wrapper = getWrapper();
+            if (!wrapper) return;
             var layer = document.createElement('div');
             layer.className = 'modal-layer';
             var content = document.createElement('div');
@@ -81,8 +498,9 @@ window.FontAwesomeConfig = {
         }
 
         function checkUploadsMaximumNumber() {
+            var wrapper = getWrapper();
             var linkElement = document.getElementById('add_file_link');
-            if (!linkElement) return;
+            if (!wrapper || !linkElement) return;
             var maximumNumber = parseInt(linkElement.getAttribute('data-maximum-number') || '0', 10);
             if (maximumNumber > 0) {
                 var inputsNumber = wrapper.querySelectorAll('.editor-row-uploads input[type="file"]').length;
@@ -123,8 +541,13 @@ window.FontAwesomeConfig = {
             }
         }
 
-        // Single delegated click handler inside the document for reactions, modals, spoilers, and forum UI controls.
+        // Single delegated click handler inside the document for reactions, modals, spoilers, UI controls, and PJAX links.
         document.addEventListener('click', function(e) {
+            var wrapper = getWrapper();
+            if (!wrapper) {
+                return;
+            }
+
             // Close open reaction pickers when clicking outside them.
             var openPickers = wrapper.querySelectorAll('.reaction-picker[open]');
             for (var i = 0; i < openPickers.length; i++) {
@@ -168,8 +591,10 @@ window.FontAwesomeConfig = {
                     return res.json();
                 }).then(function(response) {
                     if (response && response.status === true) {
+                        clearPartialCache();
                         area.innerHTML = response.data.reactions;
-                        var summaryEl = wrapper.querySelector('#postid-' + postId + ' .post-reactions-summary');
+                        var currentWrapper = getWrapper();
+                        var summaryEl = currentWrapper ? currentWrapper.querySelector('#postid-' + postId + ' .post-reactions-summary') : null;
                         if (summaryEl) {
                             summaryEl.innerHTML = response.data.summary;
                         }
@@ -236,7 +661,6 @@ window.FontAwesomeConfig = {
             if (editorBtn) {
                 var editorForm = document.getElementById('forum-editor-form');
                 if (!editorForm) {
-                    // Navigate normally to addtopic/addpost view when inline editor is omitted.
                     return;
                 }
                 e.preventDefault();
@@ -278,7 +702,7 @@ window.FontAwesomeConfig = {
                 return;
             }
 
-            // Quote button (inline when #forum-editor-form is present, otherwise navigate to addpost?quote=...).
+            // Quote button (inline when #forum-editor-form is present, otherwise navigate to ?reply=1&quote=...).
             var quoteBtn = e.target.closest('a.forum-editor-quote-button');
             if (quoteBtn) {
                 var quoteForm = document.getElementById('forum-editor-form');
@@ -425,6 +849,16 @@ window.FontAwesomeConfig = {
 
             if (e.target.closest('.editor-row-submit .button-red')) {
                 editorNotDirty();
+                return;
+            }
+
+            // Instant PJAX navigation for eligible read-only forum links.
+            if (pjaxEnabled && !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                var navLink = e.target.closest('a[href]');
+                if (navLink && isPjaxEligible(navLink, false)) {
+                    e.preventDefault();
+                    navigatePjax(navLink.href, true);
+                }
             }
         });
 
@@ -437,7 +871,11 @@ window.FontAwesomeConfig = {
 
         window.addEventListener('resize', positionReactionPickers);
 
-        wrapper.addEventListener('keydown', function(e) {
+        document.addEventListener('keydown', function(e) {
+            var wrapper = getWrapper();
+            if (!wrapper || !wrapper.contains(e.target)) {
+                return;
+            }
             if (e.key === 'Escape') {
                 var picker = e.target.closest('.reaction-picker');
                 if (picker) {
@@ -449,33 +887,42 @@ window.FontAwesomeConfig = {
         });
 
         // Auto-submit for sticky mode & subscription level radios.
-        wrapper.addEventListener('change', function(e) {
+        document.addEventListener('change', function(e) {
+            var wrapper = getWrapper();
+            if (!wrapper || !wrapper.contains(e.target)) {
+                return;
+            }
             if (e.target && (e.target.name === 'sticky_topic' || e.target.name === 'subscription_level')) {
+                clearPartialCache();
                 var form = e.target.closest('form');
                 if (form) form.submit();
             }
         });
 
-        // If the inline editor was opened on demand (?reply=1 / ?newtopic=1), hide duplicate open buttons and focus it.
+        // Clear cached partials & prevent double submission on forum form submit.
+        document.addEventListener('submit', function(e) {
+            var wrapper = getWrapper();
+            if (!wrapper || !wrapper.contains(e.target)) {
+                return;
+            }
+            clearPartialCache();
+            if (e.target.id === 'forum-editor-form') {
+                editorNotDirty();
+                if (e.target.dataset.submitted === 'true') {
+                    e.preventDefault();
+                } else {
+                    e.target.dataset.submitted = 'true';
+                }
+            }
+        });
+
+        // If the inline editor was opened on demand (?reply=1 / ?newtopic=1), hide duplicate open buttons.
         var initialEditorForm = document.getElementById('forum-editor-form');
         if (initialEditorForm && window.getComputedStyle(initialEditorForm).display !== 'none') {
             var openBtns = document.querySelectorAll('a.forum-editor-button');
             if (openBtns.length) {
                 for (var ob = 0; ob < openBtns.length; ob++) openBtns[ob].style.display = 'none';
             }
-        }
-
-        // Prevent double submission & clear dirty flag on editor form submit.
-        var editorFormEl = document.getElementById('forum-editor-form');
-        if (editorFormEl) {
-            editorFormEl.addEventListener('submit', function(e) {
-                editorNotDirty();
-                if (editorFormEl.dataset.submitted === 'true') {
-                    e.preventDefault();
-                } else {
-                    editorFormEl.dataset.submitted = 'true';
-                }
-            });
         }
 
         window.addEventListener('beforeunload', function(e) {
@@ -485,36 +932,5 @@ window.FontAwesomeConfig = {
                 return 'Are you sure you want to leave?';
             }
         });
-
-        // Lightweight hover prefetch fallback for browsers that do not support Speculation Rules.
-        var supportsSpeculation = typeof HTMLScriptElement !== 'undefined'
-            && typeof HTMLScriptElement.supports === 'function'
-            && HTMLScriptElement.supports('speculationrules');
-
-        if (!supportsSpeculation) {
-            var prefetched = Object.create(null);
-            var blockedPattern = /(_wpnonce=|delete_topic=|remove_post=|move_topic=|sticky_topic=|unsticky_topic=|open_topic=|close_topic=|approve_topic=|subscribe_|unsubscribe_|report_|markallread|addtopic|addpost|editpost|movetopic|reply=1|newtopic=1|wp-login|wp-admin|logout)/i;
-
-            wrapper.addEventListener('pointerover', function(e) {
-                var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-                if (!link || link.target === '_blank' || link.hasAttribute('data-no-prerender')) return;
-                if (link.classList.contains('forum-editor-button') || link.classList.contains('forum-editor-quote-button') || link.classList.contains('delete-forum-post')) return;
-                var href = link.href;
-                if (!href || prefetched[href] || blockedPattern.test(href)) return;
-                try {
-                    var parsed = new URL(href, window.location.href);
-                    if (parsed.origin !== window.location.origin) return;
-                    if (parsed.pathname === window.location.pathname && parsed.search === window.location.search) return;
-                } catch (err) {
-                    return;
-                }
-                prefetched[href] = true;
-                var hint = document.createElement('link');
-                hint.rel = 'prefetch';
-                hint.href = href;
-                hint.as = 'document';
-                document.head.appendChild(hint);
-            }, { passive: true });
-        }
     });
 })();
