@@ -389,6 +389,40 @@ if ($orig_af_partial === null) { unset($_SERVER['HTTP_X_AF_PARTIAL']); } else { 
 if ($orig_req_method === null) { unset($_SERVER['REQUEST_METHOD']); } else { $_SERVER['REQUEST_METHOD'] = $orig_req_method; }
 $asgarosforum->executePlugin = false;
 
+// 20. Verify Overview cached topic-latest unread map (0 SQL on warm cache, self-authored latest-post edge case, immediate write invalidation).
+add_filter('asgarosforum_enable_object_cache', $enable_cache_cb);
+$asgarosforum->clear_content_caches();
+wp_set_current_user($u_mod);
+delete_user_meta($u_mod, 'asgarosforum_unread_exclude');
+update_user_meta($u_mod, 'asgarosforum_unread_cleared', '2000-01-01 00:00:00');
+$asgarosforum->unread->excluded_items = array();
+$asgarosforum->unread->prepare_unread_status();
+
+// Cold prime of topic_latest_by_forum.
+$status_cold = $asgarosforum->unread->get_forum_unread_status($sub_forum_id);
+forum_assert($status_cold === 'unread', 'Forum with unread topic by another author must be unread');
+
+// Fresh unread check on warm Redis cache must take 0 SQL queries.
+$asgarosforum->unread->clear_request_caches();
+$q_before_unread_warm = $wpdb->num_queries;
+$status_warm = $asgarosforum->unread->get_forum_unread_status($sub_forum_id);
+forum_assert($status_warm === 'unread', 'Warm cached unread status must remain unread');
+forum_assert($wpdb->num_queries === $q_before_unread_warm, 'Warm cached forum unread check must run 0 SQL queries');
+
+// Edge case: user $u_mod writes the latest post on top of an unread post by user 1 without having read the topic -> must still be unread!
+$asgarosforum->content->insert_post($single_topic->topic_id, $sub_forum_id, 'Self authored trailing reply', $u_mod);
+$asgarosforum->unread->clear_request_caches();
+forum_assert($asgarosforum->unread->get_forum_unread_status($sub_forum_id) === 'unread', 'Forum with earlier unread post by another author under self-authored latest post must still be unread');
+
+// Mark topic read -> forum flips to read; then another user replies -> immediately flips back to unread.
+$asgarosforum->unread->mark_topic_read_by_id($single_topic->topic_id);
+forum_assert($asgarosforum->unread->get_forum_unread_status($sub_forum_id) === 'read', 'Forum must flip to read once its only topic is marked read');
+$asgarosforum->content->insert_post($single_topic->topic_id, $sub_forum_id, 'New reply from admin', 1);
+forum_assert($asgarosforum->unread->get_forum_unread_status($sub_forum_id) === 'unread', 'New post by another user must synchronously invalidate cached unread map');
+
+wp_set_current_user(1);
+remove_filter('asgarosforum_enable_object_cache', $enable_cache_cb);
+
 // Clean up remaining test fixtures.
 foreach (array($t1->topic_id, $t2->topic_id, $t3->topic_id, $single_topic->topic_id) as $tid) {
     $asgarosforum->delete_topic($tid, true);

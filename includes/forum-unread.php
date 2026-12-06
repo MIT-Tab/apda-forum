@@ -132,12 +132,68 @@ class AsgarosForumUnread {
         $this->asgarosforum->breadcrumbs->add_breadcrumb($element_link, $element_title);
     }
 
-    private $last_visit_cache        = null;
-    private $last_visit_ts_cache     = null;
-    private $last_visit_user_id      = null;
-    private $forum_unread_map        = null;
-    private $forum_unread_loaded_all = false;
-    private $forum_unread_checked    = array();
+    private $last_visit_cache            = null;
+    private $last_visit_ts_cache         = null;
+    private $last_visit_user_id          = null;
+    private $forum_unread_map            = null;
+    private $forum_unread_loaded_all     = false;
+    private $forum_unread_checked        = array();
+    private $topic_latest_by_forum_cache = null;
+
+    public function clear_request_caches() {
+        $this->topic_latest_by_forum_cache = null;
+        $this->forum_unread_map            = null;
+        $this->forum_unread_loaded_all     = false;
+        $this->forum_unread_checked        = array();
+    }
+
+    /**
+     * Compact cache of every approved topic's latest post grouped by forum_id (ordered newest-first).
+     * Each entry is [topic_id, max_post_id, max_date_mysql, max_author_id].
+     * Stored in the 'content' generation namespace so every post/topic/edit/delete/move/approve write invalidates it immediately.
+     */
+    private function get_topic_latest_by_forum() {
+        if ($this->topic_latest_by_forum_cache !== null) {
+            return $this->topic_latest_by_forum_cache;
+        }
+
+        $cached = AsgarosForumCache::get('content', 'topic_latest_by_forum', $found);
+        if ($found && is_array($cached)) {
+            $this->topic_latest_by_forum_cache = $cached;
+            return $this->topic_latest_by_forum_cache;
+        }
+
+        $rows = $this->asgarosforum->db->get_results(
+            "SELECT t.id AS topic_id, t.parent_id AS forum_id, p.id AS max_id, p.date AS max_date, p.author_id AS max_author_id
+             FROM {$this->asgarosforum->tables->topics} AS t
+             INNER JOIN (
+                 SELECT parent_id, MAX(id) AS max_id
+                 FROM {$this->asgarosforum->tables->posts}
+                 GROUP BY parent_id
+             ) AS lp ON lp.parent_id = t.id
+             INNER JOIN {$this->asgarosforum->tables->posts} AS p ON p.id = lp.max_id
+             WHERE t.approved = 1
+             ORDER BY lp.max_id DESC;"
+        );
+
+        $by_forum = array();
+        if (!empty($rows)) {
+            foreach ($rows as $row) {
+                $fid              = (int) $row->forum_id;
+                $by_forum[$fid][] = array(
+                    (int) $row->topic_id,
+                    (int) $row->max_id,
+                    (string) $row->max_date,
+                    (int) $row->max_author_id,
+                );
+            }
+        }
+
+        AsgarosForumCache::set('content', 'topic_latest_by_forum', $by_forum, 300);
+        $this->topic_latest_by_forum_cache = $by_forum;
+
+        return $this->topic_latest_by_forum_cache;
+    }
 
     public function get_last_visit() {
         if ($this->last_visit_cache === null || $this->last_visit_user_id !== $this->user_id) {
@@ -198,9 +254,8 @@ class AsgarosForumUnread {
             $this->forum_unread_checked[$fid] = true;
         }
 
-        $last_visit    = $this->get_last_visit();
-        $author_clause = $this->user_id ? $this->asgarosforum->db->prepare(' AND p.author_id <> %d', $this->user_id) : '';
-
+        $last_visit  = (string) $this->get_last_visit();
+        $user_id     = (int) $this->user_id;
         $visited_ids = array();
         if (!empty($this->excluded_items) && is_array($this->excluded_items)) {
             foreach ($this->excluded_items as $tid => $pid) {
@@ -211,64 +266,75 @@ class AsgarosForumUnread {
             }
         }
 
-        $target_sql    = implode(',', $target_ids);
-        $not_in_clause = !empty($visited_ids) ? ' AND p.parent_id NOT IN ('.implode(',', array_keys($visited_ids)).')' : '';
+        // Fast path: evaluate all target forums from the generation-cached topic-latest index (0 SQL queries on warm Redis,
+        // avoiding a full-table scan of wp_forum_posts on every /forum/ overview load).
+        $by_forum                 = $this->get_topic_latest_by_forum();
+        $self_authored_candidates = array(); // [topic_id => array(forum_id, min_post_id_exclusive)]
 
-        // Query 1: Per-forum short-circuiting EXISTS probe using KEY forum_id_date_id (stops on first unread post per forum).
-        $unread_forums = $this->asgarosforum->db->get_col(
-            $this->asgarosforum->db->prepare(
-                "SELECT f.id
-                 FROM {$this->asgarosforum->tables->forums} AS f
-                 WHERE f.id IN ({$target_sql})
-                   AND EXISTS (
-                       SELECT 1
-                       FROM {$this->asgarosforum->tables->posts} AS p
-                       INNER JOIN {$this->asgarosforum->tables->topics} AS t ON t.id = p.parent_id
-                       WHERE p.forum_id = f.id
-                         AND p.date > %s
-                         AND t.approved = 1{$author_clause}{$not_in_clause}
-                   );",
-                $last_visit
-            )
-        );
-
-        if (!empty($unread_forums)) {
-            foreach ($unread_forums as $fid) {
-                $this->forum_unread_map[(int) $fid] = true;
-            }
-        }
-
-        // Compute forums still not marked unread; skip Query 2 completely when none remain!
-        $remaining = array();
         foreach ($target_ids as $fid) {
-            if (empty($this->forum_unread_map[$fid])) {
-                $remaining[] = $fid;
+            if (empty($by_forum[$fid])) {
+                continue;
+            }
+            $forum_self_candidates = array();
+            $marked_unread         = false;
+
+            foreach ($by_forum[$fid] as $entry) {
+                $tid           = $entry[0];
+                $max_id        = $entry[1];
+                $max_date      = $entry[2];
+                $max_author_id = $entry[3];
+
+                if ($max_date <= $last_visit) {
+                    continue;
+                }
+
+                $visited_pid = isset($visited_ids[$tid]) ? $visited_ids[$tid] : 0;
+                if ($visited_pid > 0 && $max_id <= $visited_pid) {
+                    continue;
+                }
+
+                if ($user_id === 0 || $max_author_id !== $user_id) {
+                    $this->forum_unread_map[$fid] = true;
+                    $marked_unread                = true;
+                    break;
+                }
+
+                // Latest post is by the current user; there may still be an unread post by someone else
+                // in this topic with date > last_visit (and id > visited_pid if previously visited).
+                $forum_self_candidates[$tid] = array($fid, $visited_pid);
+            }
+
+            if (!$marked_unread && !empty($forum_self_candidates)) {
+                foreach ($forum_self_candidates as $tid => $meta) {
+                    $self_authored_candidates[$tid] = $meta;
+                }
             }
         }
 
-        // Query 2: Check visited topics only in remaining forums where no unvisited unread post was found.
-        if (!empty($visited_ids) && !empty($remaining)) {
-            $visited_sql   = implode(',', array_keys($visited_ids));
-            $remaining_sql = implode(',', $remaining);
-            $visited_rows  = $this->asgarosforum->db->get_results(
+        // Targeted indexed probe ONLY for forums not already marked unread that have self-authored latest posts.
+        if (!empty($self_authored_candidates)) {
+            $candidate_tids_sql = implode(',', array_keys($self_authored_candidates));
+            $rows               = $this->asgarosforum->db->get_results(
                 $this->asgarosforum->db->prepare(
-                    "SELECT p.parent_id, p.forum_id, MAX(p.id) AS max_id
-                     FROM {$this->asgarosforum->tables->posts} AS p
-                     INNER JOIN {$this->asgarosforum->tables->topics} AS t ON t.id = p.parent_id
-                     WHERE p.forum_id IN ({$remaining_sql})
-                       AND p.parent_id IN ({$visited_sql})
-                       AND p.date > %s
-                       AND t.approved = 1{$author_clause}
-                     GROUP BY p.parent_id, p.forum_id;",
-                    $last_visit
+                    "SELECT parent_id, MAX(id) AS max_other_id
+                     FROM {$this->asgarosforum->tables->posts}
+                     WHERE parent_id IN ({$candidate_tids_sql})
+                       AND date > %s
+                       AND author_id <> %d
+                     GROUP BY parent_id;",
+                    $last_visit,
+                    $user_id
                 )
             );
-
-            if (!empty($visited_rows)) {
-                foreach ($visited_rows as $row) {
+            if (!empty($rows)) {
+                foreach ($rows as $row) {
                     $tid = (int) $row->parent_id;
-                    if (isset($visited_ids[$tid]) && (int) $row->max_id > $visited_ids[$tid]) {
-                        $this->forum_unread_map[(int) $row->forum_id] = true;
+                    if (isset($self_authored_candidates[$tid])) {
+                        $fid         = $self_authored_candidates[$tid][0];
+                        $visited_pid = $self_authored_candidates[$tid][1];
+                        if ((int) $row->max_other_id > $visited_pid) {
+                            $this->forum_unread_map[$fid] = true;
+                        }
                     }
                 }
             }

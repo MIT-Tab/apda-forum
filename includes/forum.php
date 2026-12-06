@@ -424,6 +424,9 @@ class AsgarosForum {
         $this->scoped_topic_counters       = array();
         $this->scoped_post_counters        = array();
         $this->scoped_lastpost_ids         = array();
+        if (isset($this->lazy_subsystems['unread'])) {
+            $this->lazy_subsystems['unread']->clear_request_caches();
+        }
         AsgarosForumCache::bump('content');
     }
 
@@ -1056,19 +1059,21 @@ class AsgarosForum {
             )
         );
 
-        $home_url   = $this->get_link('home', false, false, '', false);
-        $home_parts = wp_parse_url($home_url);
-        $home_path  = isset($home_parts['path']) ? $home_parts['path'] : '/';
-        $home_query = isset($home_parts['query']) ? $home_parts['query'] : '';
+        $home_url       = $this->get_link('home', false, false, '', false);
+        $home_canonical = !empty($this->options['location']) ? get_permalink($this->options['location']) : $home_url;
+        $home_parts     = wp_parse_url($home_canonical ?: $home_url);
+        $home_path      = isset($home_parts['path']) ? $home_parts['path'] : '/';
+        $home_query     = isset($home_parts['query']) ? $home_parts['query'] : '';
 
         $api_settings = array(
-            'root'           => esc_url_raw(rest_url()),
-            'nonce'          => wp_create_nonce('wp_rest'),
-            'topicid'        => absint($this->current_topic),
-            'forumHomePath'  => $home_path,
-            'forumHomeQuery' => $home_query,
-            'enablePjax'     => (bool) apply_filters('asgarosforum_enable_pjax', true),
-            'reactionError'  => __('Could not update your reaction. Please try again.', 'asgaros-forum'),
+            'root'               => esc_url_raw(rest_url()),
+            'nonce'              => wp_create_nonce('wp_rest'),
+            'topicid'            => absint($this->current_topic),
+            'forumHomePath'      => $home_path,
+            'forumHomeQuery'     => $home_query,
+            'forumHomeCanonical' => esc_url_raw($home_canonical ?: $home_url),
+            'enablePjax'         => (bool) apply_filters('asgarosforum_enable_pjax', true),
+            'reactionError'      => __('Could not update your reaction. Please try again.', 'asgaros-forum'),
         );
         wp_add_inline_script('asgarosforum-js', 'window.wpApiSettings = '.wp_json_encode($api_settings).';', 'before');
 
@@ -1269,13 +1274,32 @@ class AsgarosForum {
     }
 
     public function print_speculation_rules() {
-        if (!$this->executePlugin || $this->has_error() || is_admin()) {
-            return;
-        }
-        if (apply_filters('asgarosforum_enable_pjax', true)) {
+        if ($this->has_error() || is_admin()) {
             return;
         }
         if (!apply_filters('asgarosforum_enable_speculation_rules', true)) {
+            return;
+        }
+        // On non-forum pages, hover-prefetch the forum home link so clicking "Forum" from the main site feels instant.
+        if (!$this->executePlugin) {
+            if (is_user_logged_in() || !$this->options['require_login']) {
+                $home_link = $this->get_link('home', false, false, '', false);
+                if (!empty($home_link)) {
+                    $non_forum_rules = array(
+                        'prefetch' => array(
+                            array(
+                                'source'    => 'list',
+                                'urls'      => array($home_link),
+                                'eagerness' => 'moderate',
+                            ),
+                        ),
+                    );
+                    echo '<script type="speculationrules">'.wp_json_encode($non_forum_rules, JSON_UNESCAPED_SLASHES).'</script>'.PHP_EOL;
+                }
+            }
+            return;
+        }
+        if (apply_filters('asgarosforum_enable_pjax', true)) {
             return;
         }
         echo '<script type="speculationrules">'.wp_json_encode($this->get_speculation_rules_config(), JSON_UNESCAPED_SLASHES).'</script>'.PHP_EOL;
@@ -2719,12 +2743,19 @@ class AsgarosForum {
 
         $rows_by_pid = array();
         if (!empty($post_ids)) {
-            $rows = $this->db->get_results(
-                "SELECT p.id, p.date, p.parent_id, p.author_id, t.name, t.slug
-                 FROM {$this->tables->posts} AS p
-                 INNER JOIN {$this->tables->topics} AS t ON t.id = p.parent_id
-                 WHERE p.id IN (".implode(',', $post_ids).');'
-            );
+            $sorted_pids = array_values($post_ids);
+            sort($sorted_pids, SORT_NUMERIC);
+            $rows_cache_key = 'lastpost_rows_'.md5(implode(',', $sorted_pids));
+            $rows           = AsgarosForumCache::get('content', $rows_cache_key, $rows_found);
+            if (!$rows_found || !is_array($rows)) {
+                $rows = $this->db->get_results(
+                    "SELECT p.id, p.date, p.parent_id, p.author_id, t.name, t.slug
+                     FROM {$this->tables->posts} AS p
+                     INNER JOIN {$this->tables->topics} AS t ON t.id = p.parent_id
+                     WHERE p.id IN (".implode(',', $sorted_pids).');'
+                );
+                AsgarosForumCache::set('content', $rows_cache_key, is_array($rows) ? $rows : array(), 300);
+            }
 
             $topic_slugs = array();
             $author_ids  = array();

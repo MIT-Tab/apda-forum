@@ -60,6 +60,22 @@ window.FontAwesomeConfig = {
     function normalizeCacheKey(rawUrl) {
         var parsed = new URL(rawUrl, window.location.href);
         parsed.hash = '';
+        var settings = window.wpApiSettings || {};
+        if (settings.forumHomeCanonical) {
+            try {
+                var canonical = new URL(settings.forumHomeCanonical, window.location.href);
+                canonical.hash = '';
+                if (
+                    parsed.origin === canonical.origin
+                    && parsed.search === canonical.search
+                    && parsed.pathname.replace(/\/+$/, '') === canonical.pathname.replace(/\/+$/, '')
+                ) {
+                    return canonical.href;
+                }
+            } catch (err) {
+                // Keep parsed URL as-is.
+            }
+        }
         return parsed.href;
     }
 
@@ -130,8 +146,20 @@ window.FontAwesomeConfig = {
                 return false;
             }
             var wrapper = getWrapper();
-            if (!wrapper || !wrapper.contains(link)) {
+            if (!wrapper) {
                 return false;
+            }
+            if (link.closest && link.closest('#wpadminbar')) {
+                return false;
+            }
+            var inWrapper = wrapper.contains(link);
+            if (!inWrapper) {
+                var s = window.wpApiSettings || {};
+                var hp = typeof s.forumHomePath === 'string' ? s.forumHomePath.replace(/\/+$/, '') : '';
+                var hq = typeof s.forumHomeQuery === 'string' ? s.forumHomeQuery : '';
+                if (!hp && !hq) {
+                    return false;
+                }
             }
             var rawHref = link.getAttribute('href');
             if (!rawHref || rawHref.charAt(0) === '#' || /^(javascript|mailto|tel):/i.test(rawHref)) {
@@ -186,8 +214,14 @@ window.FontAwesomeConfig = {
                 credentials: 'same-origin',
                 headers: headers
             }).then(function(res) {
-                if (!res.ok || res.redirected) {
-                    throw new Error('Partial fetch non-OK or redirected');
+                if (!res.ok) {
+                    throw new Error('Partial fetch non-OK');
+                }
+                if (res.redirected && res.url) {
+                    var finalParsed = new URL(res.url, window.location.href);
+                    if (finalParsed.origin !== window.location.origin || !matchesForumScope(finalParsed)) {
+                        throw new Error('Partial fetch redirected outside forum');
+                    }
                 }
                 var ct = res.headers.get('content-type') || '';
                 if (ct.indexOf('application/json') === -1) {
@@ -293,10 +327,10 @@ window.FontAwesomeConfig = {
                 if (!wrapper) {
                     return;
                 }
-                var candidates = wrapper.querySelectorAll('a.forum-title, .topic-name > a, .unread-topic .topic-name > a');
+                var candidates = wrapper.querySelectorAll('a.forum-title, .topic-name > a, .unread-topic .topic-name > a, #forum-navigation a.home-link, #forum-breadcrumbs a');
                 var queued = 0;
                 var seen = Object.create(null);
-                for (var i = 0; i < candidates.length && queued < 4; i++) {
+                for (var i = 0; i < candidates.length && queued < 6; i++) {
                     var link = candidates[i];
                     if (!isPjaxEligible(link, false)) {
                         continue;
@@ -393,7 +427,8 @@ window.FontAwesomeConfig = {
                     window.wpApiSettings.topicid = data.topicId || 0;
                 }
                 if (pushState) {
-                    window.history.pushState({ afPjax: true, url: parsedTarget.href }, '', parsedTarget.href);
+                    var historyUrl = cacheKey + (parsedTarget.hash || '');
+                    window.history.pushState({ afPjax: true, url: historyUrl }, '', historyUrl);
                 }
 
                 activateSpeculativeVisit(newWrapper);
@@ -557,6 +592,14 @@ window.FontAwesomeConfig = {
             }
 
             if (!wrapper.contains(e.target)) {
+                // Allow top WordPress site nav links (e.g. "Forum") to swap via PJAX when already inside the forum.
+                if (pjaxEnabled && !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    var extNavLink = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                    if (extNavLink && isPjaxEligible(extNavLink, false)) {
+                        e.preventDefault();
+                        navigatePjax(extNavLink.href, true);
+                    }
+                }
                 return;
             }
 

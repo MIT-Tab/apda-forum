@@ -303,10 +303,17 @@ class AsgarosForumRewrite {
         }
 
         $posts_per_page = max(1, (int) $this->asgarosforum->options['posts_per_page']);
-        $topic_ids_sql  = implode(',', array_keys($pending_by_topic));
-        $rows           = $this->asgarosforum->db->get_results(
-            "SELECT parent_id, COUNT(*) AS cnt FROM {$this->asgarosforum->tables->posts} WHERE parent_id IN ({$topic_ids_sql}) GROUP BY parent_id;"
-        );
+        $topic_ids      = array_keys($pending_by_topic);
+        sort($topic_ids, SORT_NUMERIC);
+        $counts_key = 'lastpost_cnt_'.md5(implode(',', $topic_ids));
+        $rows       = AsgarosForumCache::get('content', $counts_key, $counts_found);
+        if (!$counts_found || !is_array($rows)) {
+            $topic_ids_sql = implode(',', $topic_ids);
+            $rows          = $this->asgarosforum->db->get_results(
+                "SELECT parent_id, COUNT(*) AS cnt FROM {$this->asgarosforum->tables->posts} WHERE parent_id IN ({$topic_ids_sql}) GROUP BY parent_id;"
+            );
+            AsgarosForumCache::set('content', $counts_key, is_array($rows) ? $rows : array(), 300);
+        }
 
         if (!empty($rows)) {
             foreach ($rows as $row) {
