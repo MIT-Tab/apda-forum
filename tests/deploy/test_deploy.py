@@ -291,3 +291,7 @@ class FastBootAssetTests(unittest.TestCase):
         self.assertIn('immutable', apache_conf.read_text())
         res = subprocess.run(['bash', '-n', str(tune_script)], capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_staging_rsync_excludes_object_cache_dropin(self):
+        server_src = (ROOT / 'scripts/deploy/server.py').read_text()
+        self.assertIn('--exclude=wp-content/object-cache.php', server_src)
