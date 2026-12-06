@@ -120,6 +120,10 @@ try {
     await page.goBack();
     await expect(page.locator('#af-wrapper .topic-name > a').first()).toBeVisible();
     expect(await page.evaluate(() => window.__pjaxSentinel)).toBe('alive');
+    // Clicking Forum home link must swap back to overview without full reload.
+    await page.locator('#af-wrapper #forum-navigation a.home-link').first().click();
+    await expect(page.locator('#af-wrapper a.forum-title').first()).toBeVisible();
+    expect(await page.evaluate(() => window.__pjaxSentinel)).toBe('alive');
 
     expect(errors).toEqual([]);
     console.log('Browser checks passed: multi-emoji toggle, keyboard, request failure, guests, desktop/mobile, PJAX swap + popstate');
