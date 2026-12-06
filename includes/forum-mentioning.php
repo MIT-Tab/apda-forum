@@ -27,6 +27,11 @@ class AsgarosForumMentioning {
             return;
         }
 
+        // Only enqueue editor autocomplete scripts/styles on views that render an editor.
+        if (method_exists($this->asgarosforum, 'is_editor_view') && !$this->asgarosforum->is_editor_view()) {
+            return;
+        }
+
         wp_enqueue_script('jquery-caret', $this->asgarosforum->plugin_url.'libs/jquery.caret.js', array('jquery'), $this->asgarosforum->version, true);
         wp_enqueue_script('jquery-atwho', $this->asgarosforum->plugin_url.'libs/jquery.atwho.js', array('jquery', 'jquery-caret'), $this->asgarosforum->version, true);
         wp_enqueue_script('asgarosforum-js-mentioning', $this->asgarosforum->plugin_url.'js/script-mentioning.js', array('jquery', 'jquery-atwho', 'wp-api'), $this->asgarosforum->version, true);
@@ -70,6 +75,11 @@ class AsgarosForumMentioning {
 
         // Cancel if mentioning-suggestions functionality is disabled.
         if (!$this->asgarosforum->options['enable_mentioning_suggestions']) {
+            return;
+        }
+
+        // Only enqueue editor autocomplete scripts/styles on views that render an editor.
+        if (method_exists($this->asgarosforum, 'is_editor_view') && !$this->asgarosforum->is_editor_view()) {
             return;
         }
 

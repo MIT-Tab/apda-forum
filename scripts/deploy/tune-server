@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Reviewed operator script to apply Option B server-side performance tuning on apda-live.
+# Usage:
+#   sudo bash scripts/deploy/tune-server --dry-run [--wp-root /var/www/html]
+#   sudo bash scripts/deploy/tune-server [--wp-root /var/www/html]
+
+DRY_RUN=0
+WP_ROOT="/var/www/html"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dry-run)
+            DRY_RUN=1
+            shift
+            ;;
+        --wp-root)
+            WP_ROOT="$2"
+            shift 2
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+run() {
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        printf '[dry-run] %s\n' "$*"
+    else
+        "$@"
+    fi
+}
+
+echo "==> APDA Forum Option B server tuning (wp_root=${WP_ROOT}, dry_run=${DRY_RUN})"
+
+# 1. Install Redis + PHP Redis extension if missing and cap memory to 128MB LRU on loopback.
+if ! command -v redis-server >/dev/null 2>&1 || ! php -m 2>/dev/null | grep -qi '^redis$'; then
+    run apt-get update -qq
+    run apt-get install -y -qq redis-server php-redis
+fi
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[dry-run] Configure /etc/redis/redis.conf: bind 127.0.0.1, maxmemory 128mb, maxmemory-policy allkeys-lru"
+else
+    if ! grep -q '^maxmemory ' /etc/redis/redis.conf; then
+        printf '\n# APDA Forum object cache limits\nmaxmemory 128mb\nmaxmemory-policy allkeys-lru\n' >> /etc/redis/redis.conf
+    fi
+    systemctl enable --now redis-server
+fi
+
+# 2. Tune MySQL InnoDB buffer pool for 2 GiB droplet (512M fits wp_users + wp_usermeta + wp_forum_posts hot pages).
+MYSQL_CNF="/etc/mysql/mysql.conf.d/99-apda-forum-perf.cnf"
+if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[dry-run] Write ${MYSQL_CNF} (innodb_buffer_pool_size=512M, innodb_flush_log_at_trx_commit=2)"
+else
+    cat > "${MYSQL_CNF}" <<'EOF'
+[mysqld]
+innodb_buffer_pool_size = 512M
+innodb_log_file_size = 128M
+innodb_flush_log_at_trx_commit = 2
+EOF
+fi
+
+# 3. Convert MyISAM forum tables (wp_forum_posts, wp_forum_topics) to InnoDB to eliminate table-level write locks.
+if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[dry-run] Convert wp_forum_posts and wp_forum_topics from MyISAM to InnoDB via WP-CLI db query"
+else
+    if command -v wp >/dev/null 2>&1 && [[ -f "${WP_ROOT}/wp-config.php" ]]; then
+        TABLE_PREFIX="$(wp --allow-root --path="${WP_ROOT}" --skip-plugins --skip-themes config get table_prefix 2>/dev/null || echo 'wp_')"
+        for tbl in "${TABLE_PREFIX}forum_posts" "${TABLE_PREFIX}forum_topics"; do
+            engine="$(wp --allow-root --path="${WP_ROOT}" --skip-plugins --skip-themes db query "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${tbl}';" --skip-column-names 2>/dev/null | tr -d '[:space:]')"
+            if [[ "$engine" == "MyISAM" ]]; then
+                echo "Converting ${tbl} from MyISAM to InnoDB..."
+                wp --allow-root --path="${WP_ROOT}" --skip-plugins --skip-themes db query "ALTER TABLE \`${tbl}\` ENGINE=InnoDB;"
+            fi
+        done
+    fi
+fi
+
+# 4. Tune PHP OPcache (interned strings + memory).
+PHP_OPCACHE_INI="/etc/php/8.3/apache2/conf.d/99-apda-opcache.ini"
+if [[ -d "$(dirname "${PHP_OPCACHE_INI}")" ]]; then
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        echo "[dry-run] Write ${PHP_OPCACHE_INI} (interned_strings_buffer=32, memory_consumption=192)"
+    else
+        cat > "${PHP_OPCACHE_INI}" <<'EOF'
+opcache.enable=1
+opcache.memory_consumption=192
+opcache.interned_strings_buffer=32
+opcache.max_accelerated_files=20000
+opcache.revalidate_freq=60
+EOF
+    fi
+fi
+
+# 5. Install request-scoped plugin stripping MU-plugin.
+MU_DIR="${WP_ROOT}/wp-content/mu-plugins"
+run mkdir -p "${MU_DIR}"
+run install -m 0644 "${SCRIPT_DIR}/forum-fast-boot.php" "${MU_DIR}/forum-fast-boot.php"
+
+# 6. Enable Apache compression + immutable caching headers.
+APACHE_CONF="/etc/apache2/conf-available/apda-forum-perf.conf"
+if [[ -d /etc/apache2/conf-available ]]; then
+    run install -m 0644 "${SCRIPT_DIR}/apda-forum-apache.conf" "${APACHE_CONF}"
+    run a2enmod brotli deflate expires headers
+    run a2enconf apda-forum-perf
+    run apache2ctl configtest
+    run systemctl reload apache2
+fi
+
+if [[ "$DRY_RUN" -eq 0 ]]; then
+    echo "Restarting MySQL to apply InnoDB buffer pool size..."
+    systemctl restart mysql
+    echo "Done. Next: install/enable Redis Object Cache drop-in (e.g. wp plugin install redis-cache --activate && wp redis enable)."
+fi

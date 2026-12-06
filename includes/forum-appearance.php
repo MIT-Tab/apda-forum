@@ -60,6 +60,24 @@ class AsgarosForumAppearance {
 
 		// Sync custom CSS file immediately on save instead of hashing on every page view.
 		$this->sync_custom_css_file();
+		AsgarosForumCache::bump('content');
+	}
+
+	public function get_custom_css_for_inline() {
+		if ($this->options == $this->options_default) {
+			return '';
+		}
+
+		$custom_css_path = $this->asgarosforum->plugin_path.'skin/custom.css';
+		$stored_hash     = get_option('asgarosforum_appearance_css_hash', '');
+		if (!empty($stored_hash) && is_file($custom_css_path)) {
+			$contents = $this->asgarosforum->read_file($custom_css_path);
+			if ($contents !== false) {
+				return $contents;
+			}
+		}
+
+		return $this->generate_custom_css();
 	}
 
 	private function sync_custom_css_file() {
@@ -158,6 +176,11 @@ class AsgarosForumAppearance {
 
 	public function add_css() {
 		if ($this->asgarosforum->executePlugin) {
+			// When inline forum CSS is active, custom CSS is bundled into the inline <style> block.
+			if (method_exists($this->asgarosforum, 'use_inline_css') && $this->asgarosforum->use_inline_css()) {
+				return;
+			}
+
 			// Set path to custom CSS file.
 			$custom_css_path = $this->asgarosforum->plugin_path.'skin/custom.css';
 

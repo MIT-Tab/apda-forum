@@ -42,7 +42,11 @@ class AsgarosForumStatistics {
     }
 
     public static function getData() {
-        global $wpdb;
+        global $wpdb, $asgarosforum;
+
+        if (self::$asgarosforum === null && $asgarosforum instanceof AsgarosForum) {
+            self::$asgarosforum = $asgarosforum;
+        }
 
         // Initialize counters class.
         $counters         = new stdClass();
@@ -51,17 +55,27 @@ class AsgarosForumStatistics {
         $counters->views  = 0;
         $counters->users  = 0;
 
-        // Create single combined statistics query (scans topics once instead of twice).
-        $views_expr = self::$asgarosforum->options['count_topic_views'] ? 'COALESCE(SUM(views), 0)' : '0';
-        $topic_stats = $wpdb->get_row(
-            "SELECT COUNT(*) AS topics, {$views_expr} AS views FROM ".self::$asgarosforum->tables->topics
-        );
-        $posts_count = $wpdb->get_var('SELECT COUNT(*) FROM '.self::$asgarosforum->tables->posts);
+        $count_views = !empty(self::$asgarosforum->options['count_topic_views']);
+        $cached      = AsgarosForumCache::get('content', $count_views ? 'stats_all' : 'stats_noviews', $found);
 
-        $results         = new stdClass();
-        $results->topics = $topic_stats ? $topic_stats->topics : 0;
-        $results->views  = $topic_stats ? $topic_stats->views : 0;
-        $results->posts  = $posts_count ? $posts_count : 0;
+        if ($found && is_object($cached)) {
+            $results = clone $cached;
+        } else {
+            // Create single combined statistics query (scans topics once instead of twice).
+            $views_expr  = $count_views ? 'COALESCE(SUM(views), 0)' : '0';
+            $topic_stats = $wpdb->get_row(
+                "SELECT COUNT(*) AS topics, {$views_expr} AS views FROM ".self::$asgarosforum->tables->topics
+            );
+            $posts_count = $wpdb->get_var('SELECT COUNT(*) FROM '.self::$asgarosforum->tables->posts);
+
+            $results         = new stdClass();
+            $results->topics = $topic_stats ? $topic_stats->topics : 0;
+            $results->views  = $topic_stats ? $topic_stats->views : 0;
+            $results->posts  = $posts_count ? $posts_count : 0;
+
+            // Keep short TTL when views are shown (views increment without bumping content_gen), longer otherwise.
+            AsgarosForumCache::set('content', $count_views ? 'stats_all' : 'stats_noviews', clone $results, $count_views ? 60 : 300);
+        }
 
         // Count users.
         $results->users = self::$asgarosforum->count_users();

@@ -173,6 +173,143 @@ forum_assert((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$asgaros
 forum_assert((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$asgarosforum->tables->reports} WHERE post_id = %d;", $multi_pids[0])) === 0, 'Batched delete_topic must delete reports');
 forum_assert((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$asgarosforum->tables->polls} WHERE id = %d;", $multi_topic->topic_id)) === 0, 'Batched delete_topic must delete polls');
 
+// 13. Verify hot-path-safe generation-versioned object cache + synchronous write invalidation.
+$enable_cache_cb = '__return_true';
+add_filter('asgarosforum_enable_object_cache', $enable_cache_cb);
+AsgarosForumCache::reset_local_state();
+$asgarosforum->clear_content_caches();
+
+$stats_before = AsgarosForumStatistics::getData();
+$q_before_hit = (int) $wpdb->num_queries;
+$stats_hit    = AsgarosForumStatistics::getData();
+$q_after_hit  = (int) $wpdb->num_queries;
+forum_assert($q_after_hit === $q_before_hit, 'Cached AsgarosForumStatistics::getData() must run 0 SQL queries on hit (ran '.($q_after_hit - $q_before_hit).')');
+forum_assert((int) $stats_hit->posts === (int) $stats_before->posts, 'Cached statistics post count must match');
+
+$cache_post_id = (int) $asgarosforum->content->insert_post($single_topic->topic_id, $sub_forum_id, 'Cache invalidation post', $u_hist);
+$stats_after   = AsgarosForumStatistics::getData();
+forum_assert((int) $stats_after->posts === ((int) $stats_before->posts + 1), 'insert_post() must synchronously invalidate cached post count');
+
+$users_before  = (int) $asgarosforum->count_users();
+$u_cache_user  = wp_create_user('perf_cache_user', 'password', 'perf_cache@example.test');
+$users_after   = (int) $asgarosforum->count_users();
+forum_assert($users_after === ($users_before + 1), 'user_register must synchronously invalidate cached count_users()');
+
+// Verify O(1) online_map cache hit and logout removal.
+$asgarosforum->online->load_online_users();
+$q_online_before = (int) $wpdb->num_queries;
+$asgarosforum->online->load_online_users();
+$q_online_after  = (int) $wpdb->num_queries;
+forum_assert($q_online_after === $q_online_before, 'Cached load_online_users() must run 0 SQL queries on hit');
+
+remove_filter('asgarosforum_enable_object_cache', $enable_cache_cb);
+
+// 14. Verify two-phase memberslist pagination matches full ordering across active & zero-post pages.
+$orig_mpp = $asgarosforum->options['members_per_page'];
+$asgarosforum->options['members_per_page'] = 2;
+$paged_ids = array();
+$total_pages_checked = 0;
+for ($p = 0; $p < 5; $p++) {
+    $asgarosforum->current_page = $p;
+    $asgarosforum->memberslist->load_members();
+    if (empty($asgarosforum->memberslist->memberslist)) {
+        break;
+    }
+    $total_pages_checked++;
+    foreach ($asgarosforum->memberslist->memberslist as $row) {
+        $paged_ids[] = (int) $row->ID;
+    }
+}
+$all_members = $asgarosforum->memberslist->get_members();
+$expected_ids = array();
+foreach (array_slice($all_members, 0, count($paged_ids)) as $row) {
+    $expected_ids[] = (int) $row->ID;
+}
+forum_assert($total_pages_checked >= 2 && $paged_ids === $expected_ids, 'Two-phase memberslist pagination must match exact ordering across active and zero-post pages');
+$asgarosforum->options['members_per_page'] = $orig_mpp;
+$asgarosforum->current_page = 0;
+
+// 15. Verify Sec-Purpose speculative request guard + post-activation topic-visit beacon.
+$orig_sec_purpose = isset($_SERVER['HTTP_SEC_PURPOSE']) ? $_SERVER['HTTP_SEC_PURPOSE'] : null;
+$_SERVER['HTTP_SEC_PURPOSE'] = 'prefetch;prerender';
+forum_assert($asgarosforum->is_speculative_request() === true, 'Sec-Purpose prefetch;prerender must be detected as speculative');
+
+wp_set_current_user($u_mod);
+delete_user_meta($u_mod, 'asgarosforum_unread_exclude');
+update_user_meta($u_mod, 'asgarosforum_unread_cleared', '2000-01-01 00:00:00');
+$views_before = (int) $wpdb->get_var($wpdb->prepare("SELECT views FROM {$asgarosforum->tables->topics} WHERE id = %d;", $single_topic->topic_id));
+$asgarosforum->current_topic = $single_topic->topic_id;
+$asgarosforum->current_view  = 'topic';
+$asgarosforum->incrementTopicViews();
+$asgarosforum->unread->prepare_unread_status();
+$asgarosforum->unread->mark_topic_read();
+$views_after_spec = (int) $wpdb->get_var($wpdb->prepare("SELECT views FROM {$asgarosforum->tables->topics} WHERE id = %d;", $single_topic->topic_id));
+$excl_after_spec  = get_user_meta($u_mod, 'asgarosforum_unread_exclude', true);
+forum_assert($views_after_spec === $views_before, 'Speculative request must NOT increment topic views');
+forum_assert(empty($excl_after_spec[$single_topic->topic_id]), 'Speculative request must NOT mark topic read');
+
+if ($orig_sec_purpose === null) {
+    unset($_SERVER['HTTP_SEC_PURPOSE']);
+} else {
+    $_SERVER['HTTP_SEC_PURPOSE'] = $orig_sec_purpose;
+}
+forum_assert($asgarosforum->is_speculative_request() === false, 'Normal request must not be detected as speculative');
+
+$visit_res = $asgarosforum->topic_visit_callback(array('topic_id' => $single_topic->topic_id));
+forum_assert($visit_res instanceof WP_REST_Response && $visit_res->get_status() === 200 && !empty($visit_res->get_data()['status']), 'topic-visit beacon must succeed for accessible topic');
+$views_after_beacon = (int) $wpdb->get_var($wpdb->prepare("SELECT views FROM {$asgarosforum->tables->topics} WHERE id = %d;", $single_topic->topic_id));
+$excl_after_beacon  = get_user_meta($u_mod, 'asgarosforum_unread_exclude', true);
+forum_assert($views_after_beacon === ($views_before + 1), 'topic-visit beacon must increment topic views once');
+forum_assert(!empty($excl_after_beacon[$single_topic->topic_id]), 'topic-visit beacon must mark topic read for logged-in user');
+wp_set_current_user(1);
+
+// 16. Verify Speculation Rules exclusions, deferred zero-dependency JS, and inline SVG CSS icons.
+$spec_cfg  = $asgarosforum->get_speculation_rules_config();
+$spec_json = wp_json_encode($spec_cfg);
+forum_assert(!empty($spec_cfg['prefetch'][0]['eagerness']) && $spec_cfg['prefetch'][0]['eagerness'] === 'moderate', 'Speculation rules must use moderate hover prefetch');
+forum_assert(!empty($spec_cfg['prerender'][0]['eagerness']) && $spec_cfg['prerender'][0]['eagerness'] === 'conservative', 'Speculation rules must use conservative pointerdown prerender');
+forum_assert(strpos($spec_json, '*_wpnonce=*') !== false && strpos($spec_json, '*delete_topic=*') !== false && strpos($spec_json, '*addpost*') !== false, 'Speculation rules must exclude nonce, mutation, and editor routes');
+
+$asgarosforum->executePlugin = true;
+$asgarosforum->current_view  = 'topic';
+forum_assert($asgarosforum->is_editor_view() === false, 'Topic read view must not be treated as editor view by default');
+$asgarosforum->enqueue_css_js();
+$wp_scripts = wp_scripts();
+forum_assert(isset($wp_scripts->registered['asgarosforum-js']) && $wp_scripts->registered['asgarosforum-js']->deps === array(), 'asgarosforum-js must have zero script dependencies');
+forum_assert(($wp_scripts->get_data('asgarosforum-js', 'strategy') === 'defer'), 'asgarosforum-js must use defer strategy');
+forum_assert(!wp_script_is('wp-api', 'enqueued'), 'wp-api/Backbone/Underscore must not be enqueued on forum read views');
+$inline_css = $asgarosforum->get_inline_forum_css();
+forum_assert(strpos($inline_css, '.fa-thumbs-up') !== false && strpos($inline_css, '.fa-thumbs-down') !== false && strpos($inline_css, 'data:image/svg+xml') !== false, 'Inline critical CSS must bundle SVG icon sheet');
+$asgarosforum->current_view = 'addpost';
+forum_assert($asgarosforum->is_editor_view() === true, 'addpost view must be treated as editor view');
+$asgarosforum->executePlugin = false;
+
+// 17. Verify forum-fast-boot.php MU-plugin route gating and allowlist filtering.
+$fast_boot_path = dirname(__DIR__).'/scripts/deploy/forum-fast-boot.php';
+if (is_file($fast_boot_path)) {
+    require_once $fast_boot_path;
+    forum_assert(apda_forum_fast_boot_should_strip('GET', '/forum/', false) === true, 'GET /forum/ should strip unrelated plugins');
+    forum_assert(apda_forum_fast_boot_should_strip('GET', '/forum/topic/hot-thread/?part=2', false) === true, 'GET /forum/topic/... should strip unrelated plugins');
+    forum_assert(apda_forum_fast_boot_should_strip('POST', '/forum/topic/hot-thread/', false) === false, 'POST requests must never strip plugins');
+    forum_assert(apda_forum_fast_boot_should_strip('GET', '/forum/topic/hot-thread/?delete_topic=1&_wpnonce=abc', false) === false, 'Nonce/mutating GETs must never strip plugins');
+    forum_assert(apda_forum_fast_boot_should_strip('GET', '/forum/addpost/1/', false) === false, 'Editor views must never strip plugins');
+    forum_assert(apda_forum_fast_boot_should_strip('GET', '/wp-admin/index.php', false) === false, 'wp-admin must never strip plugins');
+    forum_assert(apda_forum_fast_boot_should_strip('GET', '/forum/', true) === false, 'CLI requests must never strip plugins');
+    $filtered_plugins = apda_forum_fast_boot_filter_plugins(array(
+        'asgaros-forum/asgaros-forum.php',
+        'restrict-content-by-role/restrict-content-by-role.php',
+        'mailpoet/mailpoet.php',
+        'wp-polls/wp-polls.php',
+        'akismet/akismet.php',
+        'redis-cache/redis-cache.php',
+    ));
+    forum_assert($filtered_plugins === array(
+        'asgaros-forum/asgaros-forum.php',
+        'restrict-content-by-role/restrict-content-by-role.php',
+        'redis-cache/redis-cache.php',
+    ), 'Fast-boot allowlist must keep forum/auth/cache plugins and drop unrelated plugins');
+}
+
 // Clean up remaining test fixtures.
 foreach (array($t1->topic_id, $t2->topic_id, $t3->topic_id, $single_topic->topic_id) as $tid) {
     $asgarosforum->delete_topic($tid, true);
@@ -186,6 +323,8 @@ require_once ABSPATH.'wp-admin/includes/user.php';
 wp_delete_user($u_mod);
 wp_delete_user($u_ban);
 wp_delete_user($u_hist);
+wp_delete_user($u_cache_user);
 $asgarosforum->clear_forums_cache();
+$asgarosforum->clear_content_caches();
 
 echo "Performance and caching regression checks verified\n";

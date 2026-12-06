@@ -41,6 +41,13 @@ class AsgarosForumOnline {
             // Load list of online users.
             $this->load_online_users();
 
+            // Do not mutate online timestamps, guest cookies, or options during speculative prefetch/prerender.
+            if (method_exists($this->asgarosforum, 'is_speculative_request') && $this->asgarosforum->is_speculative_request()) {
+                return;
+            }
+
+            $now_ts = strtotime($this->current_time_stamp);
+
             if ($this->current_user_id) {
                 // Clean guest-counter data for logged-in user.
                 if (isset($_COOKIE['asgarosforum_unique_id'])) {
@@ -66,16 +73,24 @@ class AsgarosForumOnline {
 
                 // Get the timestamp of the current user.
                 $user_time_stamp = get_user_meta($this->current_user_id, 'asgarosforum_online_timestamp', true);
+                $updated_ts      = false;
 
                 // If there is no timestamp for that user or the update interval passed, create/update it.
-                if (!$user_time_stamp || ((strtotime($this->current_time_stamp) - strtotime($user_time_stamp)) > $this->interval_update)) {
+                if (!$user_time_stamp || (($now_ts - strtotime($user_time_stamp)) > $this->interval_update)) {
                     update_user_meta($this->current_user_id, 'asgarosforum_online_timestamp', $this->current_time_stamp);
+                    $updated_ts = true;
                 }
 
+                $uid = (int) $this->current_user_id;
                 // Add the user to the online list when he is not already included.
-                if (!isset($this->online_users_map[(int) $this->current_user_id])) {
-                    $this->online_users[]                                 = (int) $this->current_user_id;
-                    $this->online_users_map[(int) $this->current_user_id] = true;
+                if (!isset($this->online_users_map[$uid])) {
+                    $this->online_users[]         = $uid;
+                    $this->online_users_map[$uid] = true;
+                    $updated_ts                   = true;
+                }
+
+                if ($updated_ts && AsgarosForumCache::enabled()) {
+                    $this->touch_cached_online_user($uid, $now_ts);
                 }
             } else {
                 $unique_id = uniqid();
@@ -88,14 +103,13 @@ class AsgarosForumOnline {
                 }
 
                 // Add the user to the online list when he is not already included.
-                if (!isset($this->online_guests[$unique_id]) || ((strtotime($this->current_time_stamp) - strtotime($this->online_guests[$unique_id])) > $this->interval_update)) {
+                if (!isset($this->online_guests[$unique_id]) || (($now_ts - strtotime($this->online_guests[$unique_id])) > $this->interval_update)) {
                     $this->online_guests[$unique_id] = $this->current_time_stamp;
                     $this->online_guests_changed     = true;
                 }
             }
 
             // Clean up existing guests-entries.
-            $now_ts = strtotime($this->current_time_stamp);
             foreach ($this->online_guests as $key => $value) {
                 if (($now_ts - strtotime($value)) > $this->interval_online) {
                     unset($this->online_guests[$key]);
@@ -110,25 +124,85 @@ class AsgarosForumOnline {
         }
     }
 
+    private function touch_cached_online_user($uid, $now_ts) {
+        $map = AsgarosForumCache::get_raw('online_map', $found);
+        if (!$found || !is_array($map)) {
+            $map = array();
+            foreach ($this->online_users as $existing_uid) {
+                $map[(int) $existing_uid] = $now_ts;
+            }
+        }
+        $cutoff = $now_ts - $this->interval_online;
+        foreach ($map as $k => $ts) {
+            if ((int) $ts < $cutoff) {
+                unset($map[$k]);
+            }
+        }
+        $map[(int) $uid] = (int) $now_ts;
+        AsgarosForumCache::set_raw('online_map', $map, $this->interval_online);
+    }
+
     public function load_online_users() {
-        $minimum_check_time = date_i18n('Y-m-d H:i:s', (strtotime($this->current_time_stamp) - $this->interval_online));
+        $now_ts = strtotime($this->current_time_stamp);
+        $cutoff = $now_ts - $this->interval_online;
+
+        if (AsgarosForumCache::enabled()) {
+            $cached_map = AsgarosForumCache::get_raw('online_map', $found);
+            if ($found && is_array($cached_map)) {
+                $active  = array();
+                $pruned  = false;
+                foreach ($cached_map as $uid => $ts) {
+                    if ((int) $ts >= $cutoff) {
+                        $active[(int) $uid] = (int) $ts;
+                    } else {
+                        $pruned = true;
+                    }
+                }
+                if ($pruned) {
+                    AsgarosForumCache::set_raw('online_map', $active, $this->interval_online);
+                }
+                $this->online_users     = array_keys($active);
+                $this->online_users_map = array_fill_keys($this->online_users, true);
+
+                $this->online_guests = get_option('asgarosforum_guests_timestamps', array());
+                if (!is_array($this->online_guests)) {
+                    $this->online_guests = array();
+                }
+                return;
+            }
+        }
+
+        $minimum_check_time = date_i18n('Y-m-d H:i:s', $cutoff);
 
         // Fetch only currently online user IDs in a single SQL join instead of materializing all historical users.
         $sql = $this->asgarosforum->db->prepare(
-            "SELECT DISTINCT t.user_id
+            "SELECT t.user_id, MAX(t.meta_value) AS last_ts
              FROM {$this->asgarosforum->db->usermeta} AS t
              INNER JOIN {$this->asgarosforum->db->usermeta} AS f
                ON f.user_id = t.user_id AND f.meta_key = 'asgarosforum_online'
              INNER JOIN {$this->asgarosforum->db->users} AS u
                ON u.ID = t.user_id
              WHERE t.meta_key = 'asgarosforum_online_timestamp'
-               AND t.meta_value >= %s;",
+               AND t.meta_value >= %s
+             GROUP BY t.user_id;",
             $minimum_check_time
         );
 
-        $ids                    = $this->asgarosforum->db->get_col($sql);
-        $this->online_users     = !empty($ids) ? array_map('intval', $ids) : array();
-        $this->online_users_map = array_flip($this->online_users);
+        $rows       = $this->asgarosforum->db->get_results($sql);
+        $active_map = array();
+        if (!empty($rows)) {
+            foreach ($rows as $row) {
+                $uid              = (int) $row->user_id;
+                $ts               = strtotime($row->last_ts);
+                $active_map[$uid] = $ts ? (int) $ts : (int) $now_ts;
+            }
+        }
+        $this->online_users     = array_keys($active_map);
+        $this->online_users_map = array_fill_keys($this->online_users, true);
+
+        if (AsgarosForumCache::enabled()) {
+            AsgarosForumCache::set_raw('online_map', $active_map, $this->interval_online);
+        }
 
         // Get list of online guests.
         $this->online_guests = get_option('asgarosforum_guests_timestamps', array());
@@ -171,7 +245,11 @@ class AsgarosForumOnline {
             if ($this->asgarosforum->options['show_newest_member']) {
                 $newest_user = false;
                 if ($use_light) {
-                    $newest_user = $this->asgarosforum->db->get_row("SELECT ID, display_name, user_nicename FROM {$this->asgarosforum->db->users} ORDER BY ID DESC LIMIT 1;");
+                    $newest_user = AsgarosForumCache::get('users', 'newest_member', $newest_found);
+                    if (!$newest_found) {
+                        $newest_user = $this->asgarosforum->db->get_row("SELECT ID, display_name, user_nicename FROM {$this->asgarosforum->db->users} ORDER BY ID DESC LIMIT 1;");
+                        AsgarosForumCache::set('users', 'newest_member', $newest_user ? $newest_user : false, 600);
+                    }
                     if ($newest_user) {
                         $this->asgarosforum->rewrite->prime_slug_cache('profile', array((int) $newest_user->ID => $newest_user->user_nicename));
                         if ($this->asgarosforum->options['highlight_admin']) {
@@ -284,6 +362,14 @@ class AsgarosForumOnline {
     }
 
     public function delete_user_time_stamp() {
-        delete_user_meta(get_current_user_id(), 'asgarosforum_online');
+        $uid = get_current_user_id();
+        delete_user_meta($uid, 'asgarosforum_online');
+        if ($uid && AsgarosForumCache::enabled()) {
+            $map = AsgarosForumCache::get_raw('online_map', $found);
+            if ($found && is_array($map) && isset($map[(int) $uid])) {
+                unset($map[(int) $uid]);
+                AsgarosForumCache::set_raw('online_map', $map, $this->interval_online);
+            }
+        }
     }
 }

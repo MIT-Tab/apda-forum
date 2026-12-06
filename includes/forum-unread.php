@@ -37,10 +37,12 @@ class AsgarosForumUnread {
                 $this->excluded_items = $items;
             }
         } else {
-            // Create a cookie when it does not exist.
+            // Create a cookie when it does not exist (skip on speculative prefetch/prerender so responses stay side-effect free).
             if (!isset($_COOKIE['asgarosforum_unread_cleared'])) {
-                // There is no cookie set so basically the forum has never been visited.
-                setcookie('asgarosforum_unread_cleared', '1000-01-01 00:00:00', 2147483647, COOKIEPATH, COOKIE_DOMAIN);
+                if (!(method_exists($this->asgarosforum, 'is_speculative_request') && $this->asgarosforum->is_speculative_request())) {
+                    // There is no cookie set so basically the forum has never been visited.
+                    setcookie('asgarosforum_unread_cleared', '1000-01-01 00:00:00', 2147483647, COOKIEPATH, COOKIE_DOMAIN);
+                }
             }
 
             // Get IDs of excluded topics.
@@ -80,33 +82,46 @@ class AsgarosForumUnread {
 
     // Marks a topic as read when an user opens it.
     public function mark_topic_read() {
+        // Never mark a topic read during speculative hover prefetch/prerender; the post-activation beacon handles it.
+        if (method_exists($this->asgarosforum, 'is_speculative_request') && $this->asgarosforum->is_speculative_request()) {
+            return;
+        }
+
         if ($this->asgarosforum->current_topic) {
-            $topic_id = (int) $this->asgarosforum->current_topic;
-            $lastpost = $this->asgarosforum->get_lastpost_in_topic($topic_id);
+            $this->mark_topic_read_by_id((int) $this->asgarosforum->current_topic);
+        }
+    }
 
-            // Ensure that a lastpost exists. This is a required check in case a topic is empty due to problems during post-creation.
-            if (!empty($lastpost)) {
-                $lastpost_id = (int) $lastpost->id;
-                $last_visit  = $this->get_last_visit();
+    public function mark_topic_read_by_id($topic_id) {
+        $topic_id = (int) $topic_id;
+        if ($topic_id <= 0) {
+            return;
+        }
 
-                // Skip redundant write when topic is already covered by last_visit or already marked at this post ID.
-                if (!empty($last_visit) && $lastpost->date < $last_visit) {
-                    return;
-                }
-                if (isset($this->excluded_items[$topic_id]) && (int) $this->excluded_items[$topic_id] >= $lastpost_id) {
-                    return;
-                }
+        $lastpost = $this->asgarosforum->get_lastpost_in_topic($topic_id);
 
-                $this->excluded_items[$topic_id] = $lastpost_id;
-                $this->forum_unread_map          = null;
-                $this->forum_unread_loaded_all   = false;
-                $this->forum_unread_checked      = array();
+        // Ensure that a lastpost exists. This is a required check in case a topic is empty due to problems during post-creation.
+        if (!empty($lastpost)) {
+            $lastpost_id = (int) $lastpost->id;
+            $last_visit  = $this->get_last_visit();
 
-                if ($this->user_id) {
-                    update_user_meta($this->user_id, 'asgarosforum_unread_exclude', $this->excluded_items);
-                } else {
-                    setcookie('asgarosforum_unread_exclude', json_encode($this->excluded_items), 2147483647, COOKIEPATH, COOKIE_DOMAIN);
-                }
+            // Skip redundant write when topic is already covered by last_visit or already marked at this post ID.
+            if (!empty($last_visit) && $lastpost->date < $last_visit) {
+                return;
+            }
+            if (isset($this->excluded_items[$topic_id]) && (int) $this->excluded_items[$topic_id] >= $lastpost_id) {
+                return;
+            }
+
+            $this->excluded_items[$topic_id] = $lastpost_id;
+            $this->forum_unread_map          = null;
+            $this->forum_unread_loaded_all   = false;
+            $this->forum_unread_checked      = array();
+
+            if ($this->user_id) {
+                update_user_meta($this->user_id, 'asgarosforum_unread_exclude', $this->excluded_items);
+            } else {
+                setcookie('asgarosforum_unread_exclude', json_encode($this->excluded_items), 2147483647, COOKIEPATH, COOKIE_DOMAIN);
             }
         }
     }

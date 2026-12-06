@@ -192,6 +192,8 @@ class AsgarosForum {
         'spoilers'      => 'AsgarosForumSpoilers',
     );
     private $statistics_initialized = false;
+    private $request_start_time    = 0.0;
+    private $request_start_queries = 0;
 
     public function __get($name) {
         if (isset(self::$lazy_class_map[$name])) {
@@ -219,6 +221,9 @@ class AsgarosForum {
     public function __construct() {
         // Initialize database.
         global $wpdb;
+        $this->request_start_time    = microtime(true);
+        $this->request_start_queries = isset($wpdb->num_queries) ? (int) $wpdb->num_queries : 0;
+
         $database     = new AsgarosForumDatabase();
         $this->tables = $database->getTables();
         $this->db     = $wpdb;
@@ -231,6 +236,22 @@ class AsgarosForum {
 
         add_action('wp', array($this, 'prepare'));
         add_action('wp_enqueue_scripts', array($this, 'enqueue_css_js'), 10);
+        add_action('wp_enqueue_scripts', array($this, 'strip_unneeded_assets'), 999);
+        add_action('wp_head', array($this, 'print_inline_forum_css'), 5);
+        add_action('wp_footer', array($this, 'print_speculation_rules'), 99);
+        add_action('template_redirect', array($this, 'send_server_timing_header'), 999);
+
+        // Keep user-count and memberslist object-cache generations synchronized on user mutations.
+        add_action('user_register', array($this, 'bump_user_cache_generation'));
+        add_action('deleted_user', array($this, 'bump_user_cache_generation'));
+        add_action('wpmu_new_user', array($this, 'bump_user_cache_generation'));
+        add_action('set_user_role', array($this, 'bump_user_cache_generation'));
+        add_action('add_user_role', array($this, 'bump_user_cache_generation'));
+        add_action('remove_user_role', array($this, 'bump_user_cache_generation'));
+        add_action('profile_update', array($this, 'bump_user_cache_generation'));
+        add_action('updated_user_meta', array($this, 'bump_user_cache_on_role_meta'), 10, 3);
+        add_action('added_user_meta', array($this, 'bump_user_cache_on_role_meta'), 10, 3);
+        add_action('deleted_user_meta', array($this, 'bump_user_cache_on_role_meta'), 10, 3);
 
         // Add certain classes to body-tag.
         add_filter('body_class', array($this, 'add_body_classes'));
@@ -279,10 +300,132 @@ class AsgarosForum {
         if ($this->options['enable_mentioning'] && $this->options['enable_mentioning_suggestions']) {
             $this->mentioning->initialize_routes();
         }
+        register_rest_route(
+            'asgaros-forum/v1',
+            '/topic-visit/(?P<topic_id>\d+)',
+            array(
+                'methods'             => 'POST',
+                'callback'            => array($this, 'topic_visit_callback'),
+                'permission_callback' => '__return_true',
+            )
+        );
+    }
+
+    public function is_speculative_request() {
+        $sec_purpose = isset($_SERVER['HTTP_SEC_PURPOSE']) ? strtolower((string) $_SERVER['HTTP_SEC_PURPOSE']) : '';
+        if ($sec_purpose !== '' && (strpos($sec_purpose, 'prefetch') !== false || strpos($sec_purpose, 'prerender') !== false)) {
+            return true;
+        }
+        $purpose = isset($_SERVER['HTTP_PURPOSE']) ? strtolower((string) $_SERVER['HTTP_PURPOSE']) : '';
+        return ($purpose === 'prefetch');
+    }
+
+    public function is_editor_view() {
+        if (in_array($this->current_view, array('addtopic', 'addpost', 'editpost'), true)) {
+            return true;
+        }
+        if (isset($_POST['subject']) || isset($_POST['message'])) {
+            return true;
+        }
+        if (in_array($this->current_view, array('forum', 'topic'), true) && apply_filters('asgarosforum_inline_editor_on_read_views', false, $this->current_view)) {
+            return true;
+        }
+        return false;
+    }
+
+    public function use_inline_css() {
+        return (bool) apply_filters('asgarosforum_inline_css', true);
+    }
+
+    public function use_inline_svg_icons() {
+        return (bool) apply_filters('asgarosforum_use_inline_svg_icons', true);
+    }
+
+    public function bump_user_cache_generation() {
+        AsgarosForumCache::bump('users');
+    }
+
+    public function bump_user_cache_on_role_meta($meta_id, $object_id, $meta_key) {
+        if ($meta_key === 'asgarosforum_role') {
+            AsgarosForumCache::bump('users');
+        }
+    }
+
+    public function clear_content_caches() {
+        $this->topic_counter_cache         = null;
+        $this->post_counters_cache         = null;
+        $this->forum_post_stats_raw        = null;
+        $this->lastpost_forum_cache        = null;
+        $this->lastpost_forum_rows_primed  = false;
+        $this->get_lastpost_in_forum_cache = array();
+        $this->scoped_topic_counters       = array();
+        $this->scoped_post_counters        = array();
+        $this->scoped_lastpost_ids         = array();
+        AsgarosForumCache::bump('content');
+    }
+
+    public function topic_visit_callback($data) {
+        $topic_id = absint($data['topic_id']);
+        if ($topic_id <= 0) {
+            return new WP_REST_Response(array('status' => false), 400);
+        }
+
+        $ctx = $this->db->get_row(
+            $this->db->prepare(
+                "SELECT t.id, t.approved, t.author_id, f.parent_id AS category_id, f.forum_status
+                 FROM {$this->tables->topics} AS t
+                 INNER JOIN {$this->tables->forums} AS f ON f.id = t.parent_id
+                 WHERE t.id = %d;",
+                $topic_id
+            )
+        );
+        if (!$ctx) {
+            return new WP_REST_Response(array('status' => false), 404);
+        }
+
+        $user_id = get_current_user_id();
+        if ($this->options['require_login'] && !$user_id) {
+            return new WP_REST_Response(array('status' => false), 403);
+        }
+        if ($this->options['require_login_posts'] && !$user_id) {
+            return new WP_REST_Response(array('status' => false), 403);
+        }
+        if (!$this->permissions->can_access_category($user_id, $ctx->category_id)
+            || !AsgarosForumUserGroups::canUserAccessForumCategory($user_id, $ctx->category_id)
+            || !apply_filters('asgarosforum_filter_check_access', true, $ctx->category_id)) {
+            return new WP_REST_Response(array('status' => false), 403);
+        }
+        if (!$this->permissions->isModerator($user_id)) {
+            if (!$ctx->approved) {
+                return new WP_REST_Response(array('status' => false), 403);
+            }
+            if ($ctx->forum_status === 'private' && (int) $ctx->author_id !== (int) $user_id) {
+                return new WP_REST_Response(array('status' => false), 403);
+            }
+        }
+
+        if ($this->options['count_topic_views']) {
+            $this->db->query($this->db->prepare("UPDATE {$this->tables->topics} SET views = views + 1 WHERE id = %d", $topic_id));
+        }
+
+        if ($user_id > 0) {
+            $this->unread->prepare_unread_status();
+            $this->unread->mark_topic_read_by_id($topic_id);
+        }
+
+        return new WP_REST_Response(array('status' => true), 200);
     }
 
     public function clear_online_flag_on_logout() {
-        delete_user_meta(get_current_user_id(), 'asgarosforum_online');
+        $uid = get_current_user_id();
+        delete_user_meta($uid, 'asgarosforum_online');
+        if ($uid && AsgarosForumCache::enabled()) {
+            $map = AsgarosForumCache::get_raw('online_map', $found);
+            if ($found && is_array($map) && isset($map[(int) $uid])) {
+                unset($map[(int) $uid]);
+                AsgarosForumCache::set_raw('online_map', $map, 10 * MINUTE_IN_SECONDS);
+            }
+        }
     }
 
     public function render_spoiler_proxy($atts = false, $content = false) {
@@ -355,6 +498,7 @@ class AsgarosForum {
 
         // Reload options after saving them.
         $this->load_options();
+        $this->clear_content_caches();
     }
 
     //======================================================================
@@ -786,51 +930,284 @@ class AsgarosForum {
     }
 
     public function enqueue_css_js() {
-        $load_global_assets = $this->executePlugin
-            || is_active_widget(false, false, 'asgarosforumrecentposts_widget', true)
+        $has_widgets = is_active_widget(false, false, 'asgarosforumrecentposts_widget', true)
             || is_active_widget(false, false, 'asgarosforumrecenttopics_widget', true)
             || is_active_widget(false, false, 'asgarosforumsearch_widget', true);
 
-        if ($load_global_assets) {
+        $use_inline_css   = $this->executePlugin && $this->use_inline_css();
+        $use_inline_icons = $this->use_inline_svg_icons();
+
+        if ($has_widgets || ($this->executePlugin && !$use_inline_css)) {
             if ($this->options['load_fontawesome']) {
-                wp_enqueue_style('af-fontawesome', $this->plugin_url.'libs/fontawesome/css/all.min.css', array(), $this->version);
+                if ($use_inline_icons) {
+                    if (!$use_inline_css) {
+                        wp_enqueue_style('af-icons', $this->plugin_url.'skin/icons.css', array(), $this->version);
+                    }
+                } else {
+                    wp_enqueue_style('af-fontawesome', $this->plugin_url.'libs/fontawesome/css/all.min.css', array(), $this->version);
+                }
             }
 
-            if ($this->options['load_fontawesome_compat_v4']) {
+            if ($this->options['load_fontawesome_compat_v4'] && !$use_inline_icons) {
                 wp_enqueue_style('af-fontawesome-compat-v4', $this->plugin_url.'libs/fontawesome/css/v4-shims.min.css', array(), $this->version);
             }
 
-            wp_enqueue_style('af-widgets', $this->plugin_url.'skin/widgets.css', array(), $this->version);
+            if ($has_widgets) {
+                wp_enqueue_style('af-widgets', $this->plugin_url.'skin/widgets.css', array(), $this->version);
+            }
         }
 
         if (!$this->executePlugin) {
             return;
         }
 
-        wp_enqueue_style('af-style', $this->plugin_url.'skin/style.css', array(), $this->version);
+        if (!$use_inline_css) {
+            wp_enqueue_style('af-style', $this->plugin_url.'skin/style.css', array(), $this->version);
 
-        if (is_rtl()) {
-            wp_enqueue_style('af-rtl', $this->plugin_url.'skin/rtl.css', array(), $this->version);
+            if (is_rtl()) {
+                wp_enqueue_style('af-rtl', $this->plugin_url.'skin/rtl.css', array(), $this->version);
+            }
         }
 
-        wp_enqueue_script('asgarosforum-js', $this->plugin_url.'js/script.js', array('jquery', 'wp-api'), $this->version, false);
+        // Pure vanilla deferred JS with zero jQuery / Backbone / Underscore / wp-api dependencies.
+        wp_enqueue_script(
+            'asgarosforum-js',
+            $this->plugin_url.'js/script.js',
+            array(),
+            $this->version,
+            array(
+                'in_footer' => true,
+                'strategy'  => 'defer',
+            )
+        );
 
-        wp_localize_script(
-			'wp-api',
-			'wpApiSettings',
-			array(
-				'root'    => esc_url_raw(rest_url()),
-				'nonce'   => wp_create_nonce('wp_rest'),
-				'topicid' => absint($this->current_topic),
-                'reactionError' => __('Could not update your reaction. Please try again.', 'asgaros-forum'),
-			)
-		);
+        $api_settings = array(
+            'root'          => esc_url_raw(rest_url()),
+            'nonce'         => wp_create_nonce('wp_rest'),
+            'topicid'       => absint($this->current_topic),
+            'reactionError' => __('Could not update your reaction. Please try again.', 'asgaros-forum'),
+        );
+        wp_add_inline_script('asgarosforum-js', 'window.wpApiSettings = '.wp_json_encode($api_settings).';', 'before');
 
-        if ($this->options['enable_spoilers']) {
-            wp_enqueue_script('asgarosforum-js-spoilers', $this->plugin_url.'js/script-spoilers.js', array('jquery'), $this->version, false);
+        // Only enqueue TinyMCE spoiler toolbar script on editor views; read-view spoiler toggles live in js/script.js.
+        if ($this->options['enable_spoilers'] && $this->is_editor_view()) {
+            wp_enqueue_script('asgarosforum-js-spoilers', $this->plugin_url.'js/script-spoilers.js', array('jquery'), $this->version, true);
         }
 
         do_action('asgarosforum_enqueue_css_js');
+    }
+
+    public function strip_unneeded_assets() {
+        if (!$this->executePlugin || is_admin()) {
+            return;
+        }
+        if (!apply_filters('asgarosforum_strip_bloat_assets', true)) {
+            return;
+        }
+
+        // Remove WordPress emoji inline script & stylesheet on forum pages.
+        remove_action('wp_head', 'print_emoji_detection_script', 7);
+        remove_action('wp_print_styles', 'print_emoji_styles');
+        remove_action('wp_enqueue_scripts', 'wp_enqueue_emoji_styles');
+
+        // Dequeue Gutenberg block styles and non-forum plugin/theme bloat on forum views.
+        $bloat_styles = apply_filters(
+            'asgarosforum_strip_style_handles',
+            array(
+                'wp-block-library',
+                'wp-block-library-theme',
+                'classic-theme-styles',
+                'wc-blocks-style',
+                'wp-polls',
+                'wp-polls-rtl',
+                'swiper',
+                'bloghash-swiper',
+                'bloghash-google-fonts',
+                'hester-google-fonts',
+                'google-fonts',
+                'mailpoet_public',
+            )
+        );
+        foreach ($bloat_styles as $handle) {
+            wp_dequeue_style($handle);
+        }
+
+        if (!is_admin_bar_showing() && !$this->is_editor_view()) {
+            wp_dequeue_style('dashicons');
+        }
+
+        $bloat_scripts = apply_filters(
+            'asgarosforum_strip_script_handles',
+            array(
+                'wp-embed',
+                'wp-polls',
+                'swiper',
+                'bloghash-swiper',
+                'flexibility',
+                'bloghash-flexibility',
+                'imagesloaded',
+                'mailpoet_public',
+            )
+        );
+        foreach ($bloat_scripts as $handle) {
+            wp_dequeue_script($handle);
+        }
+
+        // Drop jquery-migrate when not in an editor view; core jQuery remains available if the theme needs it.
+        if (!$this->is_editor_view()) {
+            $scripts = wp_scripts();
+            if (isset($scripts->registered['jquery']) && !empty($scripts->registered['jquery']->deps)) {
+                $scripts->registered['jquery']->deps = array_values(
+                    array_diff($scripts->registered['jquery']->deps, array('jquery-migrate'))
+                );
+            }
+        }
+    }
+
+    private function minify_css($css) {
+        if ($css === '') {
+            return '';
+        }
+        // Strip block comments and collapse line breaks/indentation without altering data:image/svg+xml URLs.
+        $css = preg_replace('#/\*.*?\*/#s', '', $css);
+        $css = preg_replace('/[\r\n\t]+/', ' ', $css);
+        $css = preg_replace('/\s{2,}/', ' ', $css);
+        return trim($css);
+    }
+
+    public function get_inline_forum_css() {
+        static $request_css = null;
+        if ($request_css !== null) {
+            return $request_css;
+        }
+
+        $is_rtl          = is_rtl() ? '1' : '0';
+        $use_icons       = ($this->options['load_fontawesome'] && $this->use_inline_svg_icons()) ? '1' : '0';
+        $appearance_hash = (string) get_option('asgarosforum_appearance_css_hash', '');
+        $cache_key       = 'inline_css:'.$this->version.':'.$is_rtl.':'.$use_icons.':'.$appearance_hash;
+
+        $cached = AsgarosForumCache::get('content', $cache_key, $found);
+        if ($found && is_string($cached) && $cached !== '') {
+            $request_css = $cached;
+            return $request_css;
+        }
+
+        $parts = array();
+        $style = $this->read_file($this->plugin_path.'skin/style.css');
+        if ($style !== false) {
+            $parts[] = $style;
+        }
+        if ($use_icons === '1') {
+            $icons = $this->read_file($this->plugin_path.'skin/icons.css');
+            if ($icons !== false) {
+                $parts[] = $icons;
+            }
+        }
+        if ($is_rtl === '1') {
+            $rtl = $this->read_file($this->plugin_path.'skin/rtl.css');
+            if ($rtl !== false) {
+                $parts[] = $rtl;
+            }
+        }
+        $custom = $this->appearance->get_custom_css_for_inline();
+        if (!empty($custom)) {
+            $parts[] = $custom;
+        }
+
+        $minified = $this->minify_css(implode("\n", $parts));
+        if ($minified !== '') {
+            AsgarosForumCache::set('content', $cache_key, $minified, 3600);
+        }
+        $request_css = $minified;
+        return $request_css;
+    }
+
+    public function print_inline_forum_css() {
+        if (!$this->executePlugin || !$this->use_inline_css()) {
+            return;
+        }
+        $css = $this->get_inline_forum_css();
+        if ($css !== '') {
+            echo '<style id="af-critical-css">'.$css.'</style>'.PHP_EOL;
+        }
+    }
+
+    public function get_speculation_rules_config() {
+        $home_link  = $this->get_link('home', false, false, '', false);
+        $parsed     = wp_parse_url($home_link);
+        $path       = isset($parsed['path']) ? $parsed['path'] : '/';
+        $query      = isset($parsed['query']) ? $parsed['query'] : '';
+        $base_match = ($query !== '') ? $path.'?'.$query.'*' : rtrim($path, '/').'/*';
+
+        $exclusions = array(
+            array('not' => array('href_matches' => '*_wpnonce=*')),
+            array('not' => array('href_matches' => '*delete_topic=*')),
+            array('not' => array('href_matches' => '*remove_post=*')),
+            array('not' => array('href_matches' => '*move_topic=*')),
+            array('not' => array('href_matches' => '*sticky_topic=*')),
+            array('not' => array('href_matches' => '*unsticky_topic=*')),
+            array('not' => array('href_matches' => '*open_topic=*')),
+            array('not' => array('href_matches' => '*close_topic=*')),
+            array('not' => array('href_matches' => '*approve_topic=*')),
+            array('not' => array('href_matches' => '*subscribe_*')),
+            array('not' => array('href_matches' => '*unsubscribe_*')),
+            array('not' => array('href_matches' => '*report_*')),
+            array('not' => array('href_matches' => '*markallread*')),
+            array('not' => array('href_matches' => '*addtopic*')),
+            array('not' => array('href_matches' => '*addpost*')),
+            array('not' => array('href_matches' => '*editpost*')),
+            array('not' => array('href_matches' => '*movetopic*')),
+            array('not' => array('href_matches' => '*wp-login*')),
+            array('not' => array('href_matches' => '*wp-admin*')),
+            array('not' => array('href_matches' => '*logout*')),
+            array('not' => array('selector_matches' => '[data-no-prerender], [target="_blank"], .forum-editor-button, .forum-editor-quote-button, .delete-forum-post')),
+        );
+
+        $where = array(
+            'and' => array_merge(
+                array(
+                    array('href_matches' => $base_match),
+                    array('selector_matches' => '#af-wrapper a'),
+                ),
+                $exclusions
+            ),
+        );
+
+        return array(
+            'prefetch'  => array(
+                array(
+                    'where'     => $where,
+                    'eagerness' => 'moderate',
+                ),
+            ),
+            'prerender' => array(
+                array(
+                    'where'     => $where,
+                    'eagerness' => 'conservative',
+                ),
+            ),
+        );
+    }
+
+    public function print_speculation_rules() {
+        if (!$this->executePlugin || $this->has_error() || is_admin()) {
+            return;
+        }
+        if (!apply_filters('asgarosforum_enable_speculation_rules', true)) {
+            return;
+        }
+        echo '<script type="speculationrules">'.wp_json_encode($this->get_speculation_rules_config(), JSON_UNESCAPED_SLASHES).'</script>'.PHP_EOL;
+    }
+
+    public function send_server_timing_header() {
+        if (!$this->executePlugin || is_admin() || headers_sent()) {
+            return;
+        }
+        $dur_ms  = round((microtime(true) - $this->request_start_time) * 1000, 1);
+        $queries = max(0, (int) $this->db->num_queries - $this->request_start_queries);
+        $cache   = AsgarosForumCache::enabled() ? 'ext' : 'local';
+        $spec    = $this->is_speculative_request() ? ';desc="speculative"' : '';
+        header(sprintf('Server-Timing: af_boot;dur=%.1f, af_db;desc="%dq", af_cache;desc="%s"%s', $dur_ms, $queries, $cache, $spec), false);
     }
 
     // Add certain classes to body-tag.
@@ -936,7 +1313,10 @@ class AsgarosForum {
 
     public function forum() {
         ob_start();
-        echo '<div id="af-wrapper">';
+        $spec_attr = ($this->is_speculative_request() && $this->current_view === 'topic' && (int) $this->current_topic > 0)
+            ? ' data-speculative-topic-id="'.absint($this->current_topic).'"'
+            : '';
+        echo '<div id="af-wrapper"'.$spec_attr.'>';
 
         do_action('asgarosforum_content_top');
         do_action('asgarosforum_'.$this->current_view.'_custom_content_top');
@@ -1412,6 +1792,9 @@ class AsgarosForum {
     }
 
     public function incrementTopicViews() {
+        if ($this->is_speculative_request()) {
+            return;
+        }
         if ($this->options['count_topic_views']) {
             $this->db->query($this->db->prepare("UPDATE {$this->tables->topics} SET views = views + 1 WHERE id = %d", $this->current_topic));
         }
@@ -1473,7 +1856,14 @@ class AsgarosForum {
 			$this->topic_counter_cache = array();
 
             // Get all topic-counters of each forum first.
-            $topic_counters = $this->db->get_results("SELECT parent_id AS forum_id, COUNT(*) AS topic_counter FROM {$this->tables->topics} WHERE approved = 1 GROUP BY parent_id;");
+            $topic_counters = AsgarosForumCache::get('content', 'topic_counts_raw', $tc_found);
+            if (!$tc_found || !is_array($topic_counters)) {
+                $topic_counters = $this->db->get_results("SELECT parent_id AS forum_id, COUNT(*) AS topic_counter FROM {$this->tables->topics} WHERE approved = 1 GROUP BY parent_id;");
+                if (!is_array($topic_counters)) {
+                    $topic_counters = array();
+                }
+                AsgarosForumCache::set('content', 'topic_counts_raw', $topic_counters, 300);
+            }
 			$topic_counters = apply_filters('asgarosforum_overwrite_topic_counter_cache', $topic_counters);
 
             // Assign topic-counter for each forum.
@@ -1632,8 +2022,13 @@ class AsgarosForum {
             return;
         }
 
-        $rows = $this->db->get_results("SELECT * FROM {$this->tables->forums} ORDER BY sort ASC;");
-        $this->all_forums_cache    = is_array($rows) ? $rows : array();
+        $rows = AsgarosForumCache::get('content', 'all_forums', $forums_found);
+        if (!$forums_found || !is_array($rows)) {
+            $rows = $this->db->get_results("SELECT * FROM {$this->tables->forums} ORDER BY sort ASC;");
+            $rows = is_array($rows) ? $rows : array();
+            AsgarosForumCache::set('content', 'all_forums', $rows, 300);
+        }
+        $this->all_forums_cache    = $rows;
         $this->forums_by_key_cache = array();
         $this->subforums_by_parent = array();
         $this->forums_by_id_cache  = array();
@@ -1680,15 +2075,21 @@ class AsgarosForum {
     private $forum_post_stats_raw = null;
     private function get_forum_post_stats_raw() {
         if ($this->forum_post_stats_raw === null) {
-            $this->forum_post_stats_raw = $this->db->get_results(
-                "SELECT t.parent_id AS forum_id, COUNT(*) AS post_counter, MAX(p.id) AS last_post_id
-                 FROM {$this->tables->posts} AS p
-                 INNER JOIN {$this->tables->topics} AS t ON p.parent_id = t.id
-                 WHERE t.approved = 1
-                 GROUP BY t.parent_id;"
-            );
-            if (!is_array($this->forum_post_stats_raw)) {
-                $this->forum_post_stats_raw = array();
+            $cached = AsgarosForumCache::get('content', 'forum_post_stats_raw', $stats_found);
+            if ($stats_found && is_array($cached)) {
+                $this->forum_post_stats_raw = $cached;
+            } else {
+                $this->forum_post_stats_raw = $this->db->get_results(
+                    "SELECT t.parent_id AS forum_id, COUNT(*) AS post_counter, MAX(p.id) AS last_post_id
+                     FROM {$this->tables->posts} AS p
+                     INNER JOIN {$this->tables->topics} AS t ON p.parent_id = t.id
+                     WHERE t.approved = 1
+                     GROUP BY t.parent_id;"
+                );
+                if (!is_array($this->forum_post_stats_raw)) {
+                    $this->forum_post_stats_raw = array();
+                }
+                AsgarosForumCache::set('content', 'forum_post_stats_raw', $this->forum_post_stats_raw, 300);
             }
         }
         return $this->forum_post_stats_raw;
@@ -3023,6 +3424,7 @@ class AsgarosForum {
         $this->notifications->remove_all_topic_subscriptions($topic_id);
         $this->content->clear_first_post_cache($topic_id);
         $this->clear_user_post_count_cache();
+        $this->clear_content_caches();
         unset($this->cache['get_lastpost_in_topic'][$topic_id]);
 
         do_action('asgarosforum_after_delete_topic', $topic_id);
@@ -3044,6 +3446,7 @@ class AsgarosForum {
         if ($this->permissions->isModerator('current') && $new_forum_id && $this->content->forum_exists($new_forum_id)) {
             $this->db->update($this->tables->topics, array('parent_id' => $new_forum_id), array('id' => $this->current_topic), array('%d'), array('%d'));
             $this->db->update($this->tables->posts, array('forum_id' => $new_forum_id), array('parent_id' => $this->current_topic), array('%d'), array('%d'));
+            $this->clear_content_caches();
             wp_safe_redirect(html_entity_decode($this->get_link('topic', $this->current_topic)));
             exit;
         }
@@ -3076,6 +3479,7 @@ class AsgarosForum {
         $this->reactions->remove_all_reactions($post_id);
         $this->db->delete($this->tables->posts, array('id' => $post_id), array('%d'));
         $this->clear_user_post_count_cache();
+        $this->clear_content_caches();
         do_action('asgarosforum_after_delete_post', $post_id);
     }
 
@@ -3088,12 +3492,14 @@ class AsgarosForum {
             }
 
             $this->db->update($this->tables->topics, array('closed' => 1), array('id' => $this->current_topic), array('%d'), array('%d'));
+            $this->clear_content_caches();
         } else if ($property == 'open') {
             if (!$this->permissions->can_open_topic($user_id, $this->current_topic)) {
                 return false;
             }
 
             $this->db->update($this->tables->topics, array('closed' => 0), array('id' => $this->current_topic), array('%d'), array('%d'));
+            $this->clear_content_caches();
         }
     }
 
@@ -3109,6 +3515,7 @@ class AsgarosForum {
             case 1:
             case 2:
                 $this->db->update($this->tables->topics, array('sticky' => $sticky_mode), array('id' => $topic_id), array('%d'), array('%d'));
+                $this->clear_content_caches();
                 break;
         }
     }
@@ -3263,7 +3670,13 @@ class AsgarosForum {
 
     // Returns the amount of users.
     public function count_users() {
-        return $this->db->get_var("SELECT COUNT(u.ID) FROM {$this->db->users} u");
+        $cached = AsgarosForumCache::get('users', 'count_users', $found);
+        if ($found && is_numeric($cached)) {
+            return (string) (int) $cached;
+        }
+        $count = $this->db->get_var("SELECT COUNT(u.ID) FROM {$this->db->users} u");
+        AsgarosForumCache::set('users', 'count_users', (int) $count, 600);
+        return $count;
     }
 
     // Prevents oembed dataparsing for links which points to the own forum.
@@ -3421,6 +3834,7 @@ class AsgarosForum {
 			$author_id = sanitize_key($_POST['forum_reassign_user']);
 			$this->db->update($this->tables->posts, array('author_id' => $author_id), array('author_id' => $id), array('%d'), array('%d'));
 			$this->db->update($this->tables->topics, array('author_id' => $author_id), array('author_id' => $id), array('%d'), array('%d'));
+            $this->clear_content_caches();
         }
 
 		// Delete forum posts and topics.

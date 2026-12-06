@@ -182,6 +182,15 @@ class AsgarosForumEditor {
     }
 
     public function showEditor($editor_view, $inOtherView = false) {
+        if ($inOtherView) {
+            // Do not render a hidden TinyMCE editor on read-only forum/topic views unless validation returned POST data or explicitly enabled.
+            if (!$this->checkPermissions($editor_view)) {
+                return;
+            }
+            if (!isset($_POST['subject']) && !isset($_POST['message']) && !apply_filters('asgarosforum_inline_editor_on_read_views', false, $editor_view)) {
+                return;
+            }
+        }
 		if (!$this->checkPermissions($editor_view) && !$inOtherView) {
 			$this->asgarosforum->render_notice(__('You are not allowed to do this.', 'asgaros-forum'));
         } else {
