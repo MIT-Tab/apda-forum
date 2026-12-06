@@ -226,6 +226,7 @@ class Deployment:
             # Production credentials are never copied to staging.
             self.run(['rsync', '-a', '--delete', '--exclude=wp-config.php', '--exclude=.git',
                       '--exclude=wp-content/cache', '--exclude=wp-content/mu-plugins',
+                      '--exclude=wp-content/object-cache.php',
                       '--exclude=.maintenance', str(self.site)+'/', str(self.stage_wp)+'/'])
             self.own_stage(self.stage_wp, staging=True)
             config = self.stage_wp / 'wp-config.php'
