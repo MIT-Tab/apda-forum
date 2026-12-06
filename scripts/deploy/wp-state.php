@@ -41,7 +41,8 @@ if ($mode === 'migrate' || $mode === 'smoke') {
     AsgarosForumContent::initialize_taxonomy();
     $database = new AsgarosForumDatabase();
     $database->buildDatabase();
-    if ((int)get_option('asgarosforum_db_version') !== 65) throw new Exception('Expected schema 65');
+    $expected_schema = (int)(getenv('APDA_DEPLOY_EXPECTED_SCHEMA') ?: 66);
+    if ((int)get_option('asgarosforum_db_version') !== $expected_schema) throw new Exception('Expected schema '.$expected_schema);
     if ($mode === 'smoke') {
         // Reuse an identity only inside the clone; never create/delete accounts or
         // risk reusing a deleted historical author's numeric ID.

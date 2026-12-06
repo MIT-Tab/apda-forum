@@ -148,7 +148,7 @@ class Deployment:
         if completed.returncode:
             raise RuntimeError('Server command '+Path(args[0]).name+' failed (exit '+str(completed.returncode)+'); inspect the private deployment log')
 
-    def wp(self, site, *args, stdin=None, stdout=None, action=None, skip=True):
+    def wp(self, site, *args, stdin=None, stdout=None, action=None, skip=True, expected_schema=None):
         user = 'apda-forum-stage' if site == self.stage_wp else 'www-data'
         command = ['runuser', '-u', user, '--', '/usr/bin/php', '-d', 'sendmail_path=/bin/true', '/usr/local/bin/wp', '--path='+str(site), '--skip-themes']
         if site == self.stage_wp:
@@ -157,20 +157,23 @@ class Deployment:
             command.append('--skip-plugins')
         env = os.environ.copy()
         env['APDA_DEPLOY_ACTION'] = action or 'snapshot'
+        if expected_schema is not None:
+            env['APDA_DEPLOY_EXPECTED_SCHEMA'] = str(expected_schema)
         if args[:2] == ('db', 'import'):
             args = args + ('--default-character-set=utf8mb4',)
         self.run(command + list(args), stdin=stdin, stdout=stdout, env=env)
 
     def snapshot(self, site, action='snapshot'):
+        expected_schema = self.config.get('approved_schema') if action in {'migrate', 'smoke'} else None
         with tempfile.TemporaryFile() as result:
-            self.wp(site, 'eval-file', str(HELPERS / 'wp-state.php'), stdout=result, action=action)
+            self.wp(site, 'eval-file', str(HELPERS / 'wp-state.php'), stdout=result, action=action, expected_schema=expected_schema)
             result.seek(0)
             lines = result.read().decode(errors='replace').splitlines()
         matches = [line[len('APDA_STATE:'):] for line in lines if line.startswith('APDA_STATE:')]
         if len(matches) != 1:
             raise RuntimeError('No validated WordPress state returned')
         state = json.loads(matches[0])
-        if state['multisite'] or state['schema'] not in {64, 65}:
+        if state['multisite'] or state['schema'] not in {64, 65, 66}:
             raise RuntimeError('Installed schema/site requires operator review')
         return state
 

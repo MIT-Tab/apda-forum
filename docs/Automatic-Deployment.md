@@ -49,9 +49,11 @@ requires a separate reviewed operator installation, not a plugin update.
 The configuration fixes the site, private state directory, table prefix, public
 forum URL, and explicitly approved schema. Initial installation sets `enabled`
 to false. After a successful rehearsal, the operator enables deployments. Schema
-65 is approved for the initial 64→65 cutover. A future schema version is rejected
+66 is approved for additive composite performance indexes on top of schema 65
+(the initial 64→65 reaction-key cutover). A future schema version is rejected
 before touching production until explicitly reviewed and approved on the server.
-The helper currently supports the rehearsed schema-64→65 transition and schema-65 code updates. Future migrations require review of the server helper as well as its schema approval. Multisite is rejected rather than partly migrated.
+The helper supports the rehearsed 64→65→66 transitions and schema-66 code updates.
+Future migrations require review of the server helper as well as its schema approval. Multisite is rejected rather than partly migrated.
 
 The CI key accepts only `status`, `rehearse <40-character-commit> <zip-sha256>`,
 and `deploy <40-character-commit> <zip-sha256>`. The ZIP arrives on standard input.
