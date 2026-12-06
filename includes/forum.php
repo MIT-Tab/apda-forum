@@ -1010,21 +1010,15 @@ class AsgarosForum {
         remove_action('wp_print_styles', 'print_emoji_styles');
         remove_action('wp_enqueue_scripts', 'wp_enqueue_emoji_styles');
 
-        // Dequeue Gutenberg block styles and non-forum plugin/theme bloat on forum views.
+        // Dequeue non-forum plugin/carousel bloat while leaving site-wide theme fonts & block styles intact so navigation stays uniform across the site.
         $bloat_styles = apply_filters(
             'asgarosforum_strip_style_handles',
             array(
-                'wp-block-library',
-                'wp-block-library-theme',
-                'classic-theme-styles',
                 'wc-blocks-style',
                 'wp-polls',
                 'wp-polls-rtl',
                 'swiper',
                 'bloghash-swiper',
-                'bloghash-google-fonts',
-                'hester-google-fonts',
-                'google-fonts',
                 'mailpoet_public',
             )
         );
