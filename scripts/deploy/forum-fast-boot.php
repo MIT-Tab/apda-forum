@@ -26,6 +26,8 @@ if (!function_exists('apda_forum_fast_boot_default_allowlist')) {
             'peters-login-redirect',
             'oauth2-provider',
             'redis-cache',
+            'custom-css-js',
+            'page-links-to',
         );
     }
 }

@@ -91,6 +91,36 @@ try {
     await page.locator('#af-wrapper').screenshot({ path: `${screenshotDir}/mobile.png` });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(overflow).toBe(false);
+
+    // PJAX instant navigation: Overview -> Forum -> Topic -> post-PJAX reaction toggle -> Back (popstate) without full page reload.
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    const overviewUrl = `${base}/?page_id=4`;
+    await page.goto(overviewUrl, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => { window.__pjaxSentinel = 'alive'; });
+    // Wait briefly for idle viewport preloader to run.
+    await page.waitForTimeout(250);
+    await page.locator('#af-wrapper a.forum-title').first().click();
+    await expect(page.locator('#af-wrapper .topic-name > a').first()).toBeVisible();
+    expect(await page.evaluate(() => window.__pjaxSentinel)).toBe('alive');
+    await page.locator('#af-wrapper .topic-name > a').first().click();
+    await expect(page.locator('#af-wrapper .post-reactions').first()).toBeVisible();
+    expect(await page.evaluate(() => window.__pjaxSentinel)).toBe('alive');
+    // Delegated reaction click must still work after PJAX DOM swap.
+    const postPjaxArea = page.locator('#af-wrapper .post-reactions').first();
+    const pjaxReactionResp = page.waitForResponse(r => r.url().includes('/asgaros-forum/v1/reaction/'));
+    await postPjaxArea.locator('.reaction-vote[data-reaction="up"]').click();
+    expect((await (await pjaxReactionResp).json()).status).toBe(true);
+    await expect(postPjaxArea).not.toHaveAttribute('aria-busy', 'true');
+    // Toggle back to restore initial state.
+    const pjaxReactionRestore = page.waitForResponse(r => r.url().includes('/asgaros-forum/v1/reaction/'));
+    await postPjaxArea.locator('.reaction-vote[data-reaction="up"]').click();
+    expect((await (await pjaxReactionRestore).json()).status).toBe(true);
+    await expect(postPjaxArea).not.toHaveAttribute('aria-busy', 'true');
+    // Browser Back (popstate) must swap back to forum list without full reload.
+    await page.goBack();
+    await expect(page.locator('#af-wrapper .topic-name > a').first()).toBeVisible();
+    expect(await page.evaluate(() => window.__pjaxSentinel)).toBe('alive');
+
     expect(errors).toEqual([]);
-    console.log('Browser checks passed: multi-emoji toggle, keyboard, request failure, guests, desktop/mobile');
+    console.log('Browser checks passed: multi-emoji toggle, keyboard, request failure, guests, desktop/mobile, PJAX swap + popstate');
 } finally { await browser.close(); }

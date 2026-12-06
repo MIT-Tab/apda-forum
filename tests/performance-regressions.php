@@ -302,6 +302,8 @@ if (is_file($fast_boot_path)) {
     $filtered_plugins = apda_forum_fast_boot_filter_plugins(array(
         'asgaros-forum/asgaros-forum.php',
         'restrict-content-by-role/restrict-content-by-role.php',
+        'custom-css-js/custom-css-js.php',
+        'page-links-to/page-links-to.php',
         'mailpoet/mailpoet.php',
         'wp-polls/wp-polls.php',
         'akismet/akismet.php',
@@ -310,9 +312,82 @@ if (is_file($fast_boot_path)) {
     forum_assert($filtered_plugins === array(
         'asgaros-forum/asgaros-forum.php',
         'restrict-content-by-role/restrict-content-by-role.php',
+        'custom-css-js/custom-css-js.php',
+        'page-links-to/page-links-to.php',
         'redis-cache/redis-cache.php',
-    ), 'Fast-boot allowlist must keep forum/auth/cache plugins and drop unrelated plugins');
+    ), 'Fast-boot allowlist must keep forum/auth/cache/nav plugins and drop unrelated plugins');
 }
+
+// 18. Verify get_topics() & get_sticky_topics() object caching on hot pages and synchronous invalidation on writes.
+add_filter('asgarosforum_enable_object_cache', $enable_cache_cb);
+$asgarosforum->clear_content_caches();
+$topics_cold = $asgarosforum->content->get_topics($parent_forum_id, 0, 20);
+$q_before_topics_warm = $wpdb->num_queries;
+$topics_warm = $asgarosforum->content->get_topics($parent_forum_id, 0, 20);
+forum_assert($wpdb->num_queries === $q_before_topics_warm, 'Warm get_topics() on hot page 0 must hit object cache with zero DB queries');
+forum_assert(count($topics_warm) === count($topics_cold), 'Cached get_topics() must match uncached row count');
+
+$sticky_cold = $asgarosforum->content->get_sticky_topics($parent_forum_id);
+$q_before_sticky_warm = $wpdb->num_queries;
+$sticky_warm = $asgarosforum->content->get_sticky_topics($parent_forum_id);
+forum_assert($wpdb->num_queries === $q_before_sticky_warm, 'Warm get_sticky_topics() must hit object cache with zero DB queries');
+forum_assert(count($sticky_warm) === count($sticky_cold), 'Cached get_sticky_topics() must match uncached row count');
+
+// Cold deep pages (> page 5) should bypass object cache so rare deep pagination stays uncached.
+$asgarosforum->content->get_topics($parent_forum_id, 200, 20);
+$q_before_deep = $wpdb->num_queries;
+$asgarosforum->content->get_topics($parent_forum_id, 200, 20);
+forum_assert($wpdb->num_queries > $q_before_deep, 'Deep topic pages beyond page 5 must bypass object cache');
+
+// Writing a new topic must synchronously invalidate cached topic lists.
+$t_live_write = $asgarosforum->content->insert_topic($parent_forum_id, 'Live Cache Invalidation Topic', 'Fresh post body', 1);
+$topics_after_write = $asgarosforum->content->get_topics($parent_forum_id, 0, 20);
+$found_new_topic = false;
+foreach ($topics_after_write as $tr) {
+    if ((int) $tr->id === (int) $t_live_write->topic_id) {
+        $found_new_topic = true;
+        break;
+    }
+}
+forum_assert($found_new_topic, 'New topic must appear immediately in get_topics() after insert_topic()');
+$asgarosforum->delete_topic($t_live_write->topic_id, true);
+remove_filter('asgarosforum_enable_object_cache', $enable_cache_cb);
+
+// 19. Verify X-AF-Prefetch speculative safety and slim JSON partial payload builder.
+$orig_af_prefetch = isset($_SERVER['HTTP_X_AF_PREFETCH']) ? $_SERVER['HTTP_X_AF_PREFETCH'] : null;
+$orig_af_partial  = isset($_SERVER['HTTP_X_AF_PARTIAL']) ? $_SERVER['HTTP_X_AF_PARTIAL'] : null;
+$orig_req_method  = isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : null;
+
+$_SERVER['HTTP_X_AF_PREFETCH'] = '1';
+forum_assert($asgarosforum->is_speculative_request() === true, 'X-AF-Prefetch: 1 must be detected as speculative');
+
+$_SERVER['REQUEST_METHOD']    = 'GET';
+$_SERVER['HTTP_X_AF_PARTIAL'] = '1';
+$asgarosforum->executePlugin  = true;
+$asgarosforum->current_view   = 'topic';
+$asgarosforum->current_topic  = $single_topic->topic_id;
+$asgarosforum->current_forum  = $sub_forum_id;
+$asgarosforum->error          = false;
+forum_assert($asgarosforum->is_partial_request() === true, 'GET read view with X-AF-Partial: 1 must be treated as partial request');
+
+$views_before_pjax_prefetch = (int) $wpdb->get_var($wpdb->prepare("SELECT views FROM {$asgarosforum->tables->topics} WHERE id = %d;", $single_topic->topic_id));
+$partial_payload = $asgarosforum->build_partial_payload();
+$views_after_pjax_prefetch = (int) $wpdb->get_var($wpdb->prepare("SELECT views FROM {$asgarosforum->tables->topics} WHERE id = %d;", $single_topic->topic_id));
+forum_assert(!empty($partial_payload['ok']) && $partial_payload['view'] === 'topic' && (int) $partial_payload['topicId'] === (int) $single_topic->topic_id, 'Partial payload must include ok, view, and topicId');
+forum_assert(strpos($partial_payload['html'], 'id="af-wrapper"') !== false && strpos($partial_payload['html'], 'data-speculative-topic-id="'.$single_topic->topic_id.'"') !== false, 'Speculative partial HTML must include #af-wrapper and data-speculative-topic-id');
+forum_assert($views_after_pjax_prefetch === $views_before_pjax_prefetch, 'X-AF-Prefetch partial render must not increment topic views');
+
+$_GET['reply'] = '1';
+forum_assert($asgarosforum->is_partial_request() === false, 'Editor view (?reply=1) must never be served as partial response');
+unset($_GET['reply']);
+
+$_SERVER['REQUEST_METHOD'] = 'POST';
+forum_assert($asgarosforum->is_partial_request() === false, 'POST request must never be served as partial response');
+
+if ($orig_af_prefetch === null) { unset($_SERVER['HTTP_X_AF_PREFETCH']); } else { $_SERVER['HTTP_X_AF_PREFETCH'] = $orig_af_prefetch; }
+if ($orig_af_partial === null) { unset($_SERVER['HTTP_X_AF_PARTIAL']); } else { $_SERVER['HTTP_X_AF_PARTIAL'] = $orig_af_partial; }
+if ($orig_req_method === null) { unset($_SERVER['REQUEST_METHOD']); } else { $_SERVER['REQUEST_METHOD'] = $orig_req_method; }
+$asgarosforum->executePlugin = false;
 
 // Clean up remaining test fixtures.
 foreach (array($t1->topic_id, $t2->topic_id, $t3->topic_id, $single_topic->topic_id) as $tid) {

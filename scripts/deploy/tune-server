@@ -47,7 +47,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[dry-run] Configure /etc/redis/redis.conf: bind 127.0.0.1, maxmemory 128mb, maxmemory-policy allkeys-lru"
 else
     if ! grep -q '^maxmemory ' /etc/redis/redis.conf; then
-        printf '\n# APDA Forum object cache limits\nmaxmemory 128mb\nmaxmemory-policy allkeys-lru\n' >> /etc/redis/redis.conf
+        printf '\n# APDA Forum object cache limits\nmaxmemory 96mb\nmaxmemory-policy allkeys-lru\n' >> /etc/redis/redis.conf
     fi
     systemctl enable --now redis-server
 fi
@@ -59,7 +59,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
 else
     cat > "${MYSQL_CNF}" <<'EOF'
 [mysqld]
-innodb_buffer_pool_size = 512M
+innodb_buffer_pool_size = 384M
 innodb_log_file_size = 128M
 innodb_flush_log_at_trx_commit = 2
 EOF

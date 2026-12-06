@@ -239,6 +239,7 @@ class AsgarosForum {
         add_action('wp_enqueue_scripts', array($this, 'strip_unneeded_assets'), 999);
         add_action('wp_head', array($this, 'print_inline_forum_css'), 5);
         add_action('wp_footer', array($this, 'print_speculation_rules'), 99);
+        add_action('template_redirect', array($this, 'maybe_render_partial_response'), 998);
         add_action('template_redirect', array($this, 'send_server_timing_header'), 999);
 
         // Keep user-count and memberslist object-cache generations synchronized on user mutations.
@@ -312,12 +313,68 @@ class AsgarosForum {
     }
 
     public function is_speculative_request() {
+        $af_prefetch = isset($_SERVER['HTTP_X_AF_PREFETCH']) ? trim((string) $_SERVER['HTTP_X_AF_PREFETCH']) : '';
+        if ($af_prefetch === '1') {
+            return true;
+        }
         $sec_purpose = isset($_SERVER['HTTP_SEC_PURPOSE']) ? strtolower((string) $_SERVER['HTTP_SEC_PURPOSE']) : '';
         if ($sec_purpose !== '' && (strpos($sec_purpose, 'prefetch') !== false || strpos($sec_purpose, 'prerender') !== false)) {
             return true;
         }
         $purpose = isset($_SERVER['HTTP_PURPOSE']) ? strtolower((string) $_SERVER['HTTP_PURPOSE']) : '';
         return ($purpose === 'prefetch');
+    }
+
+    public function is_partial_request() {
+        if (!$this->executePlugin || is_admin() || $this->has_error() || $this->is_editor_view()) {
+            return false;
+        }
+        $method = isset($_SERVER['REQUEST_METHOD']) ? strtoupper((string) $_SERVER['REQUEST_METHOD']) : '';
+        if ($method !== 'GET') {
+            return false;
+        }
+        $has_header = isset($_SERVER['HTTP_X_AF_PARTIAL']) && trim((string) $_SERVER['HTTP_X_AF_PARTIAL']) === '1';
+        $has_query  = isset($_GET['af_partial']) && (string) $_GET['af_partial'] === '1';
+        if (!$has_header && !$has_query) {
+            return false;
+        }
+        if (!apply_filters('asgarosforum_enable_pjax', true)) {
+            return false;
+        }
+        $allowed_views = array('overview', 'forum', 'topic', 'unread', 'members', 'activity', 'profile', 'history', 'search', 'subscriptions');
+        return in_array($this->current_view, $allowed_views, true);
+    }
+
+    public function build_partial_payload() {
+        $html  = $this->forum();
+        $title = html_entity_decode(wp_get_document_title(), ENT_QUOTES, 'UTF-8');
+
+        return array(
+            'ok'      => true,
+            'view'    => (string) $this->current_view,
+            'topicId' => absint($this->current_topic),
+            'title'   => $title,
+            'html'    => $html,
+        );
+    }
+
+    public function maybe_render_partial_response() {
+        if (!$this->is_partial_request()) {
+            return;
+        }
+
+        $payload = $this->build_partial_payload();
+
+        if (!headers_sent()) {
+            status_header(200);
+            header('Content-Type: application/json; charset=UTF-8');
+            header('Cache-Control: private, no-store, max-age=0');
+            header('Vary: X-AF-Partial, X-AF-Prefetch, Cookie');
+            header('X-Robots-Tag: noindex, nofollow');
+        }
+        $this->send_server_timing_header();
+        echo wp_json_encode($payload);
+        exit;
     }
 
     public function is_editor_view() {
@@ -999,11 +1056,19 @@ class AsgarosForum {
             )
         );
 
+        $home_url   = $this->get_link('home', false, false, '', false);
+        $home_parts = wp_parse_url($home_url);
+        $home_path  = isset($home_parts['path']) ? $home_parts['path'] : '/';
+        $home_query = isset($home_parts['query']) ? $home_parts['query'] : '';
+
         $api_settings = array(
-            'root'          => esc_url_raw(rest_url()),
-            'nonce'         => wp_create_nonce('wp_rest'),
-            'topicid'       => absint($this->current_topic),
-            'reactionError' => __('Could not update your reaction. Please try again.', 'asgaros-forum'),
+            'root'           => esc_url_raw(rest_url()),
+            'nonce'          => wp_create_nonce('wp_rest'),
+            'topicid'        => absint($this->current_topic),
+            'forumHomePath'  => $home_path,
+            'forumHomeQuery' => $home_query,
+            'enablePjax'     => (bool) apply_filters('asgarosforum_enable_pjax', true),
+            'reactionError'  => __('Could not update your reaction. Please try again.', 'asgaros-forum'),
         );
         wp_add_inline_script('asgarosforum-js', 'window.wpApiSettings = '.wp_json_encode($api_settings).';', 'before');
 
@@ -1205,6 +1270,9 @@ class AsgarosForum {
 
     public function print_speculation_rules() {
         if (!$this->executePlugin || $this->has_error() || is_admin()) {
+            return;
+        }
+        if (apply_filters('asgarosforum_enable_pjax', true)) {
             return;
         }
         if (!apply_filters('asgarosforum_enable_speculation_rules', true)) {
