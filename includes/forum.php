@@ -324,6 +324,12 @@ class AsgarosForum {
         if (in_array($this->current_view, array('addtopic', 'addpost', 'editpost'), true)) {
             return true;
         }
+        if ($this->current_view === 'topic' && !empty($_GET['reply'])) {
+            return true;
+        }
+        if ($this->current_view === 'forum' && !empty($_GET['newtopic'])) {
+            return true;
+        }
         if (isset($_POST['subject']) || isset($_POST['message'])) {
             return true;
         }
@@ -629,6 +635,15 @@ class AsgarosForum {
                 if ($this->options['enable_rss']) {
                     $this->feed;
                 }
+                if (!empty($_GET['newtopic'])) {
+                    $this->editor;
+                    if ($this->options['enable_polls']) {
+                        $this->polls;
+                    }
+                    if ($this->options['enable_mentioning']) {
+                        $this->mentioning;
+                    }
+                }
                 break;
             case 'addtopic':
                 $this->setParents($this->current_element, 'forum');
@@ -653,6 +668,9 @@ class AsgarosForum {
                 }
                 if ($this->options['enable_mentioning']) {
                     $this->mentioning;
+                }
+                if (!empty($_GET['reply'])) {
+                    $this->editor;
                 }
                 break;
             case 'addpost':
@@ -1151,6 +1169,8 @@ class AsgarosForum {
             array('not' => array('href_matches' => '*addpost*')),
             array('not' => array('href_matches' => '*editpost*')),
             array('not' => array('href_matches' => '*movetopic*')),
+            array('not' => array('href_matches' => '*reply=1*')),
+            array('not' => array('href_matches' => '*newtopic=1*')),
             array('not' => array('href_matches' => '*wp-login*')),
             array('not' => array('href_matches' => '*wp-admin*')),
             array('not' => array('href_matches' => '*logout*')),
@@ -2962,9 +2982,13 @@ class AsgarosForum {
 
         if ($this->forumIsOpen()) {
             if ((is_user_logged_in() && !$this->permissions->isBanned('current')) || (!is_user_logged_in() && $this->options['allow_guest_postings'])) {
-                // New topic button.
+                // New topic button opens the inline editor on the forum page on demand.
+                $newtopic_params = array('newtopic' => 1);
+                if ($this->current_page > 0) {
+                    $newtopic_params['part'] = $this->current_page + 1;
+                }
                 $menu     .= '<div class="forum-menu">';
-                $menu     .= '<a class="button button-normal forum-editor-button" href="'.$this->get_link('addtopic', $this->current_forum).'">';
+                $menu     .= '<a class="button button-normal forum-editor-button" href="'.$this->get_link('forum', $this->current_forum, $newtopic_params, '#forum-editor-form').'">';
                     $menu .= '<span class="menu-icon fas fa-plus-square"></span>';
                     $menu .= __('New Topic', 'asgaros-forum');
                 $menu     .= '</a>';
@@ -3053,8 +3077,12 @@ class AsgarosForum {
             }
 
 			if ($this->permissions->can_create_post($current_user_id)) {
-                // Reply button.
-                $menu     .= '<a class="button button-normal forum-editor-button" href="'.$this->get_link('addpost', $this->current_topic).'">';
+                // Reply button opens the inline editor directly below the topic posts on demand.
+                $reply_params = array('reply' => 1);
+                if ($this->current_page > 0) {
+                    $reply_params['part'] = $this->current_page + 1;
+                }
+                $menu     .= '<a class="button button-normal forum-editor-button" href="'.$this->get_link('topic', $this->current_topic, $reply_params, '#forum-editor-form').'">';
                     $menu .= '<span class="menu-icon fas fa-comment-dots"></span>';
                     $menu .= __('Reply', 'asgaros-forum');
                 $menu     .= '</a>';
@@ -3115,8 +3143,12 @@ class AsgarosForum {
             }
 
             if ($this->permissions->isModerator('current') || (!$this->is_topic_closed($this->current_topic) && ((is_user_logged_in() && !$this->permissions->isBanned('current')) || (!is_user_logged_in() && $this->options['allow_guest_postings'])))) {
-                // Quote button.
-                $menu     .= '<a class="forum-editor-quote-button" data-value-id="'.$post_id.'" href="'.$this->get_link('addpost', $this->current_topic, array('quote' => $post_id)).'">';
+                // Quote button opens the inline editor on this topic pre-filled with the quoted post.
+                $quote_params = array('reply' => 1, 'quote' => $post_id);
+                if ($this->current_page > 0) {
+                    $quote_params['part'] = $this->current_page + 1;
+                }
+                $menu     .= '<a class="forum-editor-quote-button" data-value-id="'.$post_id.'" href="'.$this->get_link('topic', $this->current_topic, $quote_params, '#forum-editor-form').'">';
                     $menu .= '<span class="menu-icon fas fa-quote-left"></span>';
                     $menu .= __('Quote', 'asgaros-forum');
                 $menu     .= '</a>';

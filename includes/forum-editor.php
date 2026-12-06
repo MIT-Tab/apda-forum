@@ -182,12 +182,15 @@ class AsgarosForumEditor {
     }
 
     public function showEditor($editor_view, $inOtherView = false) {
+        $requested_inline = ($editor_view === 'addpost' && !empty($_GET['reply']))
+            || ($editor_view === 'addtopic' && !empty($_GET['newtopic']));
+
         if ($inOtherView) {
-            // Do not render a hidden TinyMCE editor on read-only forum/topic views unless validation returned POST data or explicitly enabled.
+            // Do not render a hidden TinyMCE editor on read-only forum/topic views until Reply/New Topic/Quote is clicked.
             if (!$this->checkPermissions($editor_view)) {
                 return;
             }
-            if (!isset($_POST['subject']) && !isset($_POST['message']) && !apply_filters('asgarosforum_inline_editor_on_read_views', false, $editor_view)) {
+            if (!$requested_inline && !isset($_POST['subject']) && !isset($_POST['message']) && !apply_filters('asgarosforum_inline_editor_on_read_views', false, $editor_view)) {
                 return;
             }
         }
@@ -240,7 +243,7 @@ class AsgarosForumEditor {
 
 			// We need the tabindex attribute in the form for scrolling.
 			?>
-            <form id="forum-editor-form" class="<?php echo esc_attr($editor_view); ?>-editor" tabindex="-1" name="addform" method="post" action="<?php echo esc_url($actionURL); ?>" enctype="multipart/form-data"<?php if ($inOtherView && !isset($_POST['subject']) && !isset($_POST['message'])) { echo ' style="display: none;"'; } ?>>
+            <form id="forum-editor-form" class="<?php echo esc_attr($editor_view); ?>-editor" tabindex="-1" name="addform" method="post" action="<?php echo esc_url($actionURL); ?>" enctype="multipart/form-data"<?php if ($inOtherView && !$requested_inline && !isset($_POST['subject']) && !isset($_POST['message'])) { echo ' style="display: none;"'; } ?>>
                 <div class="title-element"><?php if ($inOtherView) { echo esc_html($editorTitle); } ?></div>
                 <div class="editor-element">
                     <?php if ($editor_view === 'addtopic' || ($editor_view == 'editpost' && $this->asgarosforum->is_first_post($post->id))) { ?>

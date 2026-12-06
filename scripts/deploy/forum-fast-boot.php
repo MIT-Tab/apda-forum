@@ -88,6 +88,8 @@ if (!function_exists('apda_forum_fast_boot_should_strip')) {
             'addpost',
             'editpost',
             'movetopic',
+            'reply=1',
+            'newtopic=1',
         );
 
         $haystack = strtolower($path.'?'.$query);

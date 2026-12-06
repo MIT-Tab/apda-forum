@@ -280,6 +280,10 @@ forum_assert(($wp_scripts->get_data('asgarosforum-js', 'strategy') === 'defer'),
 forum_assert(!wp_script_is('wp-api', 'enqueued'), 'wp-api/Backbone/Underscore must not be enqueued on forum read views');
 $inline_css = $asgarosforum->get_inline_forum_css();
 forum_assert(strpos($inline_css, '.fa-thumbs-up') !== false && strpos($inline_css, '.fa-thumbs-down') !== false && strpos($inline_css, 'data:image/svg+xml') !== false, 'Inline critical CSS must bundle SVG icon sheet');
+$asgarosforum->current_view = 'topic';
+$_GET['reply'] = '1';
+forum_assert($asgarosforum->is_editor_view() === true, 'topic?reply=1 must be treated as editor view');
+unset($_GET['reply']);
 $asgarosforum->current_view = 'addpost';
 forum_assert($asgarosforum->is_editor_view() === true, 'addpost view must be treated as editor view');
 $asgarosforum->executePlugin = false;

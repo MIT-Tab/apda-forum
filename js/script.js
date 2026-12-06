@@ -456,6 +456,15 @@ window.FontAwesomeConfig = {
             }
         });
 
+        // If the inline editor was opened on demand (?reply=1 / ?newtopic=1), hide duplicate open buttons and focus it.
+        var initialEditorForm = document.getElementById('forum-editor-form');
+        if (initialEditorForm && window.getComputedStyle(initialEditorForm).display !== 'none') {
+            var openBtns = document.querySelectorAll('a.forum-editor-button');
+            if (openBtns.length) {
+                for (var ob = 0; ob < openBtns.length; ob++) openBtns[ob].style.display = 'none';
+            }
+        }
+
         // Prevent double submission & clear dirty flag on editor form submit.
         var editorFormEl = document.getElementById('forum-editor-form');
         if (editorFormEl) {
@@ -484,7 +493,7 @@ window.FontAwesomeConfig = {
 
         if (!supportsSpeculation) {
             var prefetched = Object.create(null);
-            var blockedPattern = /(_wpnonce=|delete_topic=|remove_post=|move_topic=|sticky_topic=|unsticky_topic=|open_topic=|close_topic=|approve_topic=|subscribe_|unsubscribe_|report_|markallread|addtopic|addpost|editpost|movetopic|wp-login|wp-admin|logout)/i;
+            var blockedPattern = /(_wpnonce=|delete_topic=|remove_post=|move_topic=|sticky_topic=|unsticky_topic=|open_topic=|close_topic=|approve_topic=|subscribe_|unsubscribe_|report_|markallread|addtopic|addpost|editpost|movetopic|reply=1|newtopic=1|wp-login|wp-admin|logout)/i;
 
             wrapper.addEventListener('pointerover', function(e) {
                 var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
