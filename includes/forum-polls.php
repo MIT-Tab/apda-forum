@@ -351,6 +351,10 @@ class AsgarosForumPolls {
                 array('%d', '%d', '%d')
             );
         }
+        if (class_exists('AsgarosForumEdgeCache')) {
+            AsgarosForumEdgeCache::bump_global('content');
+            AsgarosForumEdgeCache::bump_user($user_id);
+        }
     }
 
     // Checks if a given user voted for a specific poll.

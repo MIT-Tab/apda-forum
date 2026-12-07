@@ -67,6 +67,9 @@ class AsgarosForumUnread {
                 if ($this->user_id) {
                     update_user_meta($this->user_id, 'asgarosforum_unread_cleared', $current_time);
                     delete_user_meta($this->user_id, 'asgarosforum_unread_exclude');
+                    if (class_exists('AsgarosForumEdgeCache')) {
+                        AsgarosForumEdgeCache::bump_user($this->user_id);
+                    }
                 } else {
                     setcookie('asgarosforum_unread_cleared', $current_time, 2147483647, COOKIEPATH, COOKIE_DOMAIN);
                     unset($_COOKIE['asgarosforum_unread_exclude']);
@@ -120,6 +123,9 @@ class AsgarosForumUnread {
 
             if ($this->user_id) {
                 update_user_meta($this->user_id, 'asgarosforum_unread_exclude', $this->excluded_items);
+                if (class_exists('AsgarosForumEdgeCache')) {
+                    AsgarosForumEdgeCache::bump_user($this->user_id);
+                }
             } else {
                 setcookie('asgarosforum_unread_exclude', json_encode($this->excluded_items), 2147483647, COOKIEPATH, COOKIE_DOMAIN);
             }
