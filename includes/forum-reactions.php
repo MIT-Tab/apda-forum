@@ -211,6 +211,10 @@ class AsgarosForumReactions {
                 $this->ensure_initialized();
                 // Change reaction using the already-validated context.
                 $response['status'] = $this->reaction_change($post_id, get_current_user_id(), $data['reaction'], $ctx->author_id, $ctx);
+                if ($response['status'] && class_exists('AsgarosForumEdgeCache')) {
+                    AsgarosForumEdgeCache::bump_global('reactions');
+                    AsgarosForumEdgeCache::bump_user(get_current_user_id());
+                }
 
                 // Load reactions for only this post.
                 $this->load_reactions_for_posts(array($post_id));

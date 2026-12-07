@@ -46,6 +46,10 @@ class AsgarosForumCache {
     }
 
     public static function bump($bucket) {
+        if (class_exists('AsgarosForumEdgeCache')) {
+            AsgarosForumEdgeCache::bump_global($bucket);
+        }
+
         if (!self::enabled()) {
             self::$local_generations[$bucket] = isset(self::$local_generations[$bucket]) ? (self::$local_generations[$bucket] + 1) : 2;
             return self::$local_generations[$bucket];

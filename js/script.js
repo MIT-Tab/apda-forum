@@ -232,6 +232,13 @@ window.FontAwesomeConfig = {
                 if (!data || data.ok !== true || typeof data.html !== 'string') {
                     throw new Error('Invalid partial payload');
                 }
+                // Pre-parse HTML into a detached #af-wrapper during idle prefetch so click/pointerdown does 0 HTML parsing.
+                var parsedDoc = new window.DOMParser().parseFromString(data.html, 'text/html');
+                var parsedWrapper = parsedDoc.getElementById('af-wrapper');
+                if (!parsedWrapper) {
+                    throw new Error('Missing #af-wrapper in partial payload');
+                }
+                data._wrapper = parsedWrapper;
                 return data;
             });
         }
@@ -268,14 +275,19 @@ window.FontAwesomeConfig = {
             if (existing && (Date.now() - existing.ts) <= PARTIAL_TTL_MS) {
                 return;
             }
-            var promise = fetchPartial(cacheKey, true).catch(function() {
+            var entry = { promise: null, resolved: null, ts: Date.now() };
+            var promise = fetchPartial(cacheKey, true).then(function(data) {
+                entry.resolved = data;
+                return data;
+            }).catch(function() {
                 var current = partialCache.get(cacheKey);
-                if (current && current.promise === promise) {
+                if (current === entry) {
                     partialCache.delete(cacheKey);
                 }
                 return null;
             });
-            partialCache.set(cacheKey, { promise: promise, ts: Date.now() });
+            entry.promise = promise;
+            partialCache.set(cacheKey, entry);
         }
 
         function drainPrefetchQueue() {
@@ -287,9 +299,13 @@ window.FontAwesomeConfig = {
                 }
                 activePrefetches++;
                 (function(key) {
-                    var promise = fetchPartial(key, true).catch(function() {
+                    var entry = { promise: null, resolved: null, ts: Date.now() };
+                    var promise = fetchPartial(key, true).then(function(data) {
+                        entry.resolved = data;
+                        return data;
+                    }).catch(function() {
                         var current = partialCache.get(key);
-                        if (current && current.promise === promise) {
+                        if (current === entry) {
                             partialCache.delete(key);
                         }
                         return null;
@@ -297,7 +313,8 @@ window.FontAwesomeConfig = {
                         activePrefetches = Math.max(0, activePrefetches - 1);
                         drainPrefetchQueue();
                     });
-                    partialCache.set(key, { promise: promise, ts: Date.now() });
+                    entry.promise = promise;
+                    partialCache.set(key, entry);
                 })(nextKey);
             }
         }
@@ -365,6 +382,53 @@ window.FontAwesomeConfig = {
             document.body.className = cls.join(' ');
         }
 
+        var lastPointerDownNav = null;
+
+        function applySwap(data, parsedTarget, cacheKey, pushState, targetUrl) {
+            var newWrapper = data._wrapper;
+            if (!newWrapper && typeof data.html === 'string') {
+                var parsedDoc = new window.DOMParser().parseFromString(data.html, 'text/html');
+                newWrapper = parsedDoc.getElementById('af-wrapper');
+            }
+            var liveWrapper = getWrapper();
+            if (!newWrapper || !liveWrapper) {
+                window.location.href = targetUrl;
+                return;
+            }
+            // Clear reference so a detached node is never reused twice.
+            data._wrapper = null;
+
+            liveWrapper.replaceWith(newWrapper);
+            if (data.title) {
+                document.title = data.title;
+            }
+            updateBodyViewClass(data.view);
+            if (window.wpApiSettings) {
+                window.wpApiSettings.topicid = data.topicId || 0;
+            }
+            if (pushState) {
+                var historyUrl = cacheKey + (parsedTarget.hash || '');
+                window.history.pushState({ afPjax: true, url: historyUrl }, '', historyUrl);
+            }
+
+            activateSpeculativeVisit(newWrapper);
+
+            if (parsedTarget.hash) {
+                var anchor = document.getElementById(parsedTarget.hash.slice(1));
+                if (anchor && typeof anchor.scrollIntoView === 'function') {
+                    anchor.scrollIntoView({ behavior: 'auto', block: 'start' });
+                }
+            } else if (pushState) {
+                var rect = newWrapper.getBoundingClientRect();
+                var targetTop = Math.max(0, Math.round(rect.top + window.pageYOffset - 16));
+                if (window.pageYOffset > targetTop || targetTop < 220) {
+                    window.scrollTo(0, targetTop < 220 ? 0 : targetTop);
+                }
+            }
+
+            scheduleViewportPrefetch();
+        }
+
         function navigatePjax(targetUrl, pushState) {
             var currentWrapper = getWrapper();
             if (!pjaxEnabled || !currentWrapper) {
@@ -385,6 +449,14 @@ window.FontAwesomeConfig = {
 
             prunePartialCache();
             var cached = partialCache.get(cacheKey);
+
+            // Ultra-fast synchronous path: already prefetched and pre-parsed into a detached DOM node!
+            if (cached && (Date.now() - cached.ts) <= PARTIAL_TTL_MS && cached.resolved && cached.resolved._wrapper) {
+                partialCache.delete(cacheKey);
+                applySwap(cached.resolved, parsedTarget, cacheKey, pushState, targetUrl);
+                return;
+            }
+
             var loadingTimer = window.setTimeout(function() {
                 var w = getWrapper();
                 if (w && mySeq === navSeq) {
@@ -410,43 +482,7 @@ window.FontAwesomeConfig = {
                 if (mySeq !== navSeq) {
                     return;
                 }
-                var parsedDoc = new window.DOMParser().parseFromString(data.html, 'text/html');
-                var newWrapper = parsedDoc.getElementById('af-wrapper');
-                var liveWrapper = getWrapper();
-                if (!newWrapper || !liveWrapper) {
-                    window.location.href = targetUrl;
-                    return;
-                }
-
-                liveWrapper.replaceWith(newWrapper);
-                if (data.title) {
-                    document.title = data.title;
-                }
-                updateBodyViewClass(data.view);
-                if (window.wpApiSettings) {
-                    window.wpApiSettings.topicid = data.topicId || 0;
-                }
-                if (pushState) {
-                    var historyUrl = cacheKey + (parsedTarget.hash || '');
-                    window.history.pushState({ afPjax: true, url: historyUrl }, '', historyUrl);
-                }
-
-                activateSpeculativeVisit(newWrapper);
-
-                if (parsedTarget.hash) {
-                    var anchor = document.getElementById(parsedTarget.hash.slice(1));
-                    if (anchor && typeof anchor.scrollIntoView === 'function') {
-                        anchor.scrollIntoView({ behavior: 'auto', block: 'start' });
-                    }
-                } else if (pushState) {
-                    var rect = newWrapper.getBoundingClientRect();
-                    var targetTop = Math.max(0, Math.round(rect.top + window.pageYOffset - 16));
-                    if (window.pageYOffset > targetTop || targetTop < 220) {
-                        window.scrollTo(0, targetTop < 220 ? 0 : targetTop);
-                    }
-                }
-
-                scheduleViewportPrefetch();
+                applySwap(data, parsedTarget, cacheKey, pushState, targetUrl);
             }).catch(function() {
                 window.clearTimeout(loadingTimer);
                 if (mySeq !== navSeq) {
@@ -489,6 +525,30 @@ window.FontAwesomeConfig = {
                 }
                 var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
                 if (link && isPjaxEligible(link, false)) {
+                    prefetchPartial(link.href, true);
+                }
+            }, { passive: true });
+
+            // Instant desktop swap on pointerdown when pre-parsed partial is ready (saves ~50-80ms mouse-up latency).
+            document.addEventListener('pointerdown', function(e) {
+                if (e.pointerType === 'touch' || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+                    return;
+                }
+                var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                if (!link || !isPjaxEligible(link, false)) {
+                    return;
+                }
+                var key;
+                try {
+                    key = normalizeCacheKey(link.href);
+                } catch (err) {
+                    return;
+                }
+                var cached = partialCache.get(key);
+                if (cached && (Date.now() - cached.ts) <= PARTIAL_TTL_MS && cached.resolved && cached.resolved._wrapper) {
+                    lastPointerDownNav = { key: key, ts: Date.now() };
+                    navigatePjax(link.href, true);
+                } else {
                     prefetchPartial(link.href, true);
                 }
             }, { passive: true });
@@ -597,6 +657,16 @@ window.FontAwesomeConfig = {
                     var extNavLink = e.target && e.target.closest ? e.target.closest('a[href]') : null;
                     if (extNavLink && isPjaxEligible(extNavLink, false)) {
                         e.preventDefault();
+                        if (lastPointerDownNav && (Date.now() - lastPointerDownNav.ts) < 500) {
+                            try {
+                                if (normalizeCacheKey(extNavLink.href) === lastPointerDownNav.key) {
+                                    lastPointerDownNav = null;
+                                    return;
+                                }
+                            } catch (err) {
+                                // Continue to navigatePjax.
+                            }
+                        }
                         navigatePjax(extNavLink.href, true);
                     }
                 }
@@ -900,6 +970,16 @@ window.FontAwesomeConfig = {
                 var navLink = e.target.closest('a[href]');
                 if (navLink && isPjaxEligible(navLink, false)) {
                     e.preventDefault();
+                    if (lastPointerDownNav && (Date.now() - lastPointerDownNav.ts) < 500) {
+                        try {
+                            if (normalizeCacheKey(navLink.href) === lastPointerDownNav.key) {
+                                lastPointerDownNav = null;
+                                return;
+                            }
+                        } catch (err) {
+                            // Continue to navigatePjax.
+                        }
+                    }
                     navigatePjax(navLink.href, true);
                 }
             }

@@ -423,6 +423,137 @@ forum_assert($asgarosforum->unread->get_forum_unread_status($sub_forum_id) === '
 wp_set_current_user(1);
 remove_filter('asgarosforum_enable_object_cache', $enable_cache_cb);
 
+// 21. Verify AsgarosForumEdgeCache + pre-WordPress apda-fast-partial.php security, invalidation, and speculative gating.
+$fast_partial_path = dirname(__DIR__).'/scripts/deploy/apda-fast-partial.php';
+if (is_file($fast_partial_path)) {
+    if (!defined('APDA_FAST_PARTIAL_TEST')) {
+        define('APDA_FAST_PARTIAL_TEST', true);
+    }
+    require_once $fast_partial_path;
+
+    $mock_redis = new class {
+        public $store = array();
+        public function get($k) { return array_key_exists($k, $this->store) ? $this->store[$k] : false; }
+        public function mget($keys) {
+            $out = array();
+            foreach ($keys as $k) { $out[] = array_key_exists($k, $this->store) ? $this->store[$k] : false; }
+            return $out;
+        }
+        public function setex($k, $ttl, $v) { $this->store[$k] = $v; return true; }
+        public function incr($k) {
+            $this->store[$k] = isset($this->store[$k]) ? ((int) $this->store[$k] + 1) : 2;
+            return $this->store[$k];
+        }
+        public function del($k) { unset($this->store[$k]); return 1; }
+    };
+
+    AsgarosForumEdgeCache::set_client_for_test($mock_redis);
+    $valid_cookie   = 'testuser|'.(time() + 3600).'|tok123|hmac456';
+    $expired_cookie = 'testuser|'.(time() - 60).'|tok123|hmac456';
+    $cookie_name    = defined('LOGGED_IN_COOKIE') ? LOGGED_IN_COOKIE : 'wordpress_logged_in_test';
+    $orig_cookie    = isset($_COOKIE[$cookie_name]) ? $_COOKIE[$cookie_name] : null;
+    $_COOKIE[$cookie_name] = $valid_cookie;
+
+    $overview_json = wp_json_encode(array('ok' => true, 'view' => 'overview', 'topicId' => 0, 'title' => 'Forum', 'html' => '<div id="af-wrapper">OV</div>'));
+    $topic_json    = wp_json_encode(array('ok' => true, 'view' => 'topic', 'topicId' => 42, 'title' => 'T42', 'html' => '<div id="af-wrapper" data-speculative-topic-id="42">T</div>'));
+
+    forum_assert(AsgarosForumEdgeCache::store_partial($u_mod, 'overview', '/forum/', false, $overview_json, '/forum') === true, 'Edge cache must store overview partial');
+    forum_assert(AsgarosForumEdgeCache::store_partial($u_mod, 'topic', '/forum/topic/42/', false, $topic_json, '/forum') === false, 'Non-speculative topic partial must never be stored in edge cache');
+    forum_assert(AsgarosForumEdgeCache::store_partial($u_mod, 'topic', '/forum/topic/42/', true, $topic_json, '/forum') === true, 'Speculative topic partial must be stored in edge cache');
+
+    // Canonical hit on /forum (without trailing slash) matches /forum/ stored key.
+    $hit_ov = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'REQUEST_URI' => '/forum'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    forum_assert(!empty($hit_ov['hit']) && $hit_ov['json'] === $overview_json, 'Fast partial edge must serve cached overview on /forum and /forum/');
+
+    // Speculative topic hit requires X-AF-Prefetch: 1; direct click must miss so views/read are recorded.
+    $miss_topic_direct = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'REQUEST_URI' => '/forum/topic/42/'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    forum_assert(empty($miss_topic_direct['hit']), 'Non-prefetch topic click must miss edge cache so visit is recorded');
+
+    $hit_topic_spec = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'HTTP_X_AF_PREFETCH' => '1', 'REQUEST_URI' => '/forum/topic/42/'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    forum_assert(!empty($hit_topic_spec['hit']) && $hit_topic_spec['json'] === $topic_json, 'Prefetch topic request must hit edge cache');
+
+    // Reaction bump invalidates topic edge cache without evicting overview!
+    AsgarosForumEdgeCache::bump_global('reactions');
+    $miss_topic_after_react = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'HTTP_X_AF_PREFETCH' => '1', 'REQUEST_URI' => '/forum/topic/42/'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    $still_hit_ov = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'REQUEST_URI' => '/forum/'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    forum_assert(empty($miss_topic_after_react['hit']), 'Reaction toggle must synchronously invalidate cached topic partial');
+    forum_assert(!empty($still_hit_ov['hit']), 'Reaction toggle must keep overview partial warm');
+
+    // Expired cookie, mutating route, and content bump must all miss.
+    $miss_expired = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'REQUEST_URI' => '/forum/'),
+        array($cookie_name => $expired_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    forum_assert(empty($miss_expired['hit']), 'Expired cookie must miss edge cache');
+
+    $miss_reply = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'REQUEST_URI' => '/forum/?reply=1'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    forum_assert(empty($miss_reply['hit']), 'Editor ?reply=1 route must miss edge cache');
+
+    AsgarosForumCache::bump('content');
+    $miss_after_write = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'REQUEST_URI' => '/forum/'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    forum_assert(empty($miss_after_write['hit']), 'Content write must synchronously invalidate overview edge cache');
+
+    // Re-store and verify logout immediately revokes session.
+    AsgarosForumEdgeCache::store_partial($u_mod, 'overview', '/forum/', false, $overview_json, '/forum');
+    AsgarosForumEdgeCache::revoke_session($u_mod);
+    $miss_after_logout = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'REQUEST_URI' => '/forum/'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    forum_assert(empty($miss_after_logout['hit']), 'Logout revoke_session() must immediately invalidate edge cache');
+
+    if ($orig_cookie === null) { unset($_COOKIE[$cookie_name]); } else { $_COOKIE[$cookie_name] = $orig_cookie; }
+    AsgarosForumEdgeCache::set_client_for_test(null);
+}
+
 // Clean up remaining test fixtures.
 foreach (array($t1->topic_id, $t2->topic_id, $t3->topic_id, $single_topic->topic_id) as $tid) {
     $asgarosforum->delete_topic($tid, true);

@@ -148,6 +148,9 @@ class AsgarosForumNotifications {
             // Only subscribe user if he is not already subscribed for this topic.
             if (!$this->is_subscribed('topic', $topic_id)) {
                 add_user_meta(get_current_user_id(), 'asgarosforum_subscription_topic', $topic_id);
+                if (class_exists('AsgarosForumEdgeCache')) {
+                    AsgarosForumEdgeCache::bump_user(get_current_user_id());
+                }
             }
         }
     }
@@ -175,6 +178,9 @@ class AsgarosForumNotifications {
         
         // Subscribe to this forum.
         add_user_meta(get_current_user_id(), 'asgarosforum_subscription_forum', $forum_id);
+        if (class_exists('AsgarosForumEdgeCache')) {
+            AsgarosForumEdgeCache::bump_user(get_current_user_id());
+        }
     }
 
     // Unsubscribes the current user from the current topic.
@@ -182,6 +188,9 @@ class AsgarosForumNotifications {
         // Check first if this topic exists.
         if ($this->asgarosforum->content->topic_exists($topic_id)) {
             delete_user_meta(get_current_user_id(), 'asgarosforum_subscription_topic', $topic_id);
+            if (class_exists('AsgarosForumEdgeCache')) {
+                AsgarosForumEdgeCache::bump_user(get_current_user_id());
+            }
         }
     }
 
@@ -190,6 +199,9 @@ class AsgarosForumNotifications {
         // Check first if this forum exists.
         if ($this->asgarosforum->content->forum_exists($forum_id)) {
             delete_user_meta(get_current_user_id(), 'asgarosforum_subscription_forum', $forum_id);
+            if (class_exists('AsgarosForumEdgeCache')) {
+                AsgarosForumEdgeCache::bump_user(get_current_user_id());
+            }
         }
     }
 

@@ -67,6 +67,7 @@ spl_autoload_register(function ($class) {
 
 // Include Asgaros Forum core bootstrap files.
 require 'includes/forum-cache.php';
+require 'includes/forum-edge.php';
 require 'includes/forum.php';
 require 'includes/forum-database.php';
 require 'includes/forum-compatibility.php';

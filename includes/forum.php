@@ -364,6 +364,22 @@ class AsgarosForum {
         }
 
         $payload = $this->build_partial_payload();
+        $json    = wp_json_encode($payload);
+
+        if (is_string($json) && $json !== '' && is_user_logged_in()) {
+            $home_url   = $this->get_link('home', false, false, '', false);
+            $home_parts = wp_parse_url($home_url);
+            $home_path  = isset($home_parts['path']) ? $home_parts['path'] : '';
+            $req_uri    = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '';
+            AsgarosForumEdgeCache::store_partial(
+                get_current_user_id(),
+                (string) $this->current_view,
+                $req_uri,
+                $this->is_speculative_request(),
+                $json,
+                $home_path
+            );
+        }
 
         if (!headers_sent()) {
             status_header(200);
@@ -373,7 +389,7 @@ class AsgarosForum {
             header('X-Robots-Tag: noindex, nofollow');
         }
         $this->send_server_timing_header();
-        echo wp_json_encode($payload);
+        echo $json;
         exit;
     }
 
@@ -477,6 +493,7 @@ class AsgarosForum {
         if ($user_id > 0) {
             $this->unread->prepare_unread_status();
             $this->unread->mark_topic_read_by_id($topic_id);
+            AsgarosForumEdgeCache::bump_user($user_id);
         }
 
         return new WP_REST_Response(array('status' => true), 200);
@@ -484,6 +501,7 @@ class AsgarosForum {
 
     public function clear_online_flag_on_logout() {
         $uid = get_current_user_id();
+        AsgarosForumEdgeCache::revoke_session($uid);
         delete_user_meta($uid, 'asgarosforum_online');
         if ($uid && AsgarosForumCache::enabled()) {
             $map = AsgarosForumCache::get_raw('online_map', $found);
@@ -1418,6 +1436,9 @@ class AsgarosForum {
     }
 
     public function forum() {
+        if (is_user_logged_in() && !$this->has_error() && !$this->is_partial_request()) {
+            AsgarosForumEdgeCache::prime_session(get_current_user_id());
+        }
         ob_start();
         $spec_attr = ($this->is_speculative_request() && $this->current_view === 'topic' && (int) $this->current_topic > 0)
             ? ' data-speculative-topic-id="'.absint($this->current_topic).'"'

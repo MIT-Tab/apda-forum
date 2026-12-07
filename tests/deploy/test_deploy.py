@@ -295,3 +295,11 @@ class FastBootAssetTests(unittest.TestCase):
     def test_staging_rsync_excludes_object_cache_dropin(self):
         server_src = (ROOT / 'scripts/deploy/server.py').read_text()
         self.assertIn('--exclude=wp-content/object-cache.php', server_src)
+
+    def test_fast_partial_edge_script_exists_and_checks_maintenance(self):
+        edge = ROOT / 'scripts/deploy/apda-fast-partial.php'
+        self.assertTrue(edge.is_file())
+        src = edge.read_text()
+        self.assertIn('apda_fast_partial_try_serve', src)
+        self.assertIn('maintenance', src)
+        self.assertIn('wordpress_logged_in_', src)
