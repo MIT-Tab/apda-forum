@@ -145,7 +145,7 @@ class AsgarosForumEdgeCache {
         }
     }
 
-    public static function bump_user($user_id) {
+    public static function bump_user($user_id, $include_topics = true) {
         $uid = (int) $user_id;
         if ($uid <= 0) {
             return;
@@ -156,6 +156,9 @@ class AsgarosForumEdgeCache {
         }
         try {
             $r->incr(self::PREFIX.'ugen:'.$uid);
+            if ($include_topics) {
+                $r->incr(self::PREFIX.'tsgen:'.$uid);
+            }
         } catch (Throwable $e) {
             // Non-fatal.
         }
@@ -173,6 +176,7 @@ class AsgarosForumEdgeCache {
             }
             if ((int) $user_id > 0) {
                 $r->incr(self::PREFIX.'ugen:'.((int) $user_id));
+                $r->incr(self::PREFIX.'tsgen:'.((int) $user_id));
             }
         } catch (Throwable $e) {
             // Non-fatal.
@@ -229,16 +233,19 @@ class AsgarosForumEdgeCache {
                 self::PREFIX.'gen:users',
                 self::PREFIX.'gen:reactions',
                 self::PREFIX.'ugen:'.$uid,
+                self::PREFIX.'tsgen:'.$uid,
             ));
-            $cgen = (isset($vals[0]) && is_numeric($vals[0]) && (int) $vals[0] >= 1) ? (int) $vals[0] : 1;
-            $ugen = (isset($vals[1]) && is_numeric($vals[1]) && (int) $vals[1] >= 1) ? (int) $vals[1] : 1;
-            $rgen = (isset($vals[2]) && is_numeric($vals[2]) && (int) $vals[2] >= 1) ? (int) $vals[2] : 1;
-            $user = (isset($vals[3]) && is_numeric($vals[3]) && (int) $vals[3] >= 1) ? (int) $vals[3] : 1;
+            $cgen  = (isset($vals[0]) && is_numeric($vals[0]) && (int) $vals[0] >= 1) ? (int) $vals[0] : 1;
+            $ugen  = (isset($vals[1]) && is_numeric($vals[1]) && (int) $vals[1] >= 1) ? (int) $vals[1] : 1;
+            $rgen  = (isset($vals[2]) && is_numeric($vals[2]) && (int) $vals[2] >= 1) ? (int) $vals[2] : 1;
+            $user  = (isset($vals[3]) && is_numeric($vals[3]) && (int) $vals[3] >= 1) ? (int) $vals[3] : 1;
+            $tsgen = (isset($vals[4]) && is_numeric($vals[4]) && (int) $vals[4] >= 1) ? (int) $vals[4] : 1;
 
             $spec_bucket = ($view === 'topic') ? 'spec' : 'any';
             $rgen_key    = ($view === 'topic') ? $rgen : 0;
+            $user_key    = ($view === 'topic') ? $tsgen : $user;
 
-            $payload_key = self::PREFIX.'p:'.$sig.':'.$cgen.':'.$ugen.':'.$rgen_key.':'.$user.':'.$spec_bucket.':'.$uri_hash;
+            $payload_key = self::PREFIX.'p:'.$sig.':'.$cgen.':'.$ugen.':'.$rgen_key.':'.$user_key.':'.$spec_bucket.':'.$uri_hash;
 
             $r->setex(self::PREFIX.'sess:'.$sig, self::SESSION_TTL, (string) $uid);
             $r->setex($payload_key, self::PARTIAL_TTL, $json_payload);

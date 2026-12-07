@@ -6,9 +6,11 @@ window.FontAwesomeConfig = {
 (function() {
     'use strict';
 
-    var PARTIAL_TTL_MS = 15000;
-    var PARTIAL_MAX_ENTRIES = 24;
-    var PREFETCH_MAX_CONCURRENT = 2;
+    var PARTIAL_TTL_MS = 60000;
+    var PARTIAL_MAX_ENTRIES = 32;
+    var HISTORY_CACHE_MAX_ENTRIES = 16;
+    var PREFETCH_MAX_CONCURRENT = 1;
+    var TOPIC_VISIT_DELAY_MS = 350;
     var BLOCKED_URL_PATTERN = /(_wpnonce=|delete_topic=|remove_post=|move_topic=|sticky_topic=|unsticky_topic=|open_topic=|close_topic=|approve_topic=|subscribe_|unsubscribe_|report_|markallread|addtopic|addpost|editpost|movetopic|reply=1|newtopic=1|wp-login|wp-admin|logout|feed=)/i;
 
     function onReady(fn) {
@@ -39,6 +41,39 @@ window.FontAwesomeConfig = {
         }).catch(function() {});
     }
 
+    var pendingTopicVisits = Object.create(null);
+
+    function flushPendingTopicVisits() {
+        var ids = Object.keys(pendingTopicVisits);
+        for (var i = 0; i < ids.length; i++) {
+            var tid = ids[i];
+            window.clearTimeout(pendingTopicVisits[tid]);
+            delete pendingTopicVisits[tid];
+            sendTopicVisitBeacon(tid);
+        }
+    }
+
+    function scheduleTopicVisitBeacon(topicId) {
+        if (!topicId) {
+            return;
+        }
+        var key = String(topicId);
+        if (pendingTopicVisits[key]) {
+            return;
+        }
+        pendingTopicVisits[key] = window.setTimeout(function() {
+            delete pendingTopicVisits[key];
+            sendTopicVisitBeacon(key);
+        }, TOPIC_VISIT_DELAY_MS);
+    }
+
+    window.addEventListener('pagehide', flushPendingTopicVisits);
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'hidden') {
+            flushPendingTopicVisits();
+        }
+    });
+
     function activateSpeculativeVisit(wrapper) {
         if (!wrapper) {
             return;
@@ -50,10 +85,10 @@ window.FontAwesomeConfig = {
         wrapper.removeAttribute('data-speculative-topic-id');
         if (document.prerendering) {
             document.addEventListener('prerenderingchange', function() {
-                sendTopicVisitBeacon(speculativeTopicId);
+                scheduleTopicVisitBeacon(speculativeTopicId);
             }, { once: true });
         } else {
-            sendTopicVisitBeacon(speculativeTopicId);
+            scheduleTopicVisitBeacon(speculativeTopicId);
         }
     }
 
@@ -87,6 +122,8 @@ window.FontAwesomeConfig = {
         activateSpeculativeVisit(getWrapper());
 
         var partialCache = new Map();
+        var historyCache = new Map();
+        var activeIdleControllers = new Map();
         var prefetchQueue = [];
         var activePrefetches = 0;
         var navSeq = 0;
@@ -111,8 +148,37 @@ window.FontAwesomeConfig = {
             }
         }
 
+        function pruneHistoryCache() {
+            var now = Date.now();
+            historyCache.forEach(function(entry, key) {
+                if ((now - entry.ts) > PARTIAL_TTL_MS) {
+                    historyCache.delete(key);
+                }
+            });
+            while (historyCache.size > HISTORY_CACHE_MAX_ENTRIES) {
+                var oldestKey = historyCache.keys().next().value;
+                historyCache.delete(oldestKey);
+            }
+        }
+
+        function abortIdlePrefetches(keepCacheKey) {
+            prefetchQueue.length = 0;
+            activeIdleControllers.forEach(function(ctrl, key) {
+                if (key !== keepCacheKey) {
+                    try {
+                        ctrl.abort();
+                    } catch (err) {
+                        // Ignore abort errors.
+                    }
+                    activeIdleControllers.delete(key);
+                }
+            });
+        }
+
         function clearPartialCache() {
+            abortIdlePrefetches(null);
             partialCache.clear();
+            historyCache.clear();
         }
 
         function matchesForumScope(parsed) {
@@ -200,7 +266,7 @@ window.FontAwesomeConfig = {
             return true;
         }
 
-        function fetchPartial(rawUrl, isPrefetch) {
+        function fetchPartial(rawUrl, isPrefetch, signal) {
             var cacheKey = normalizeCacheKey(rawUrl);
             var headers = {
                 'X-AF-Partial': '1',
@@ -209,11 +275,15 @@ window.FontAwesomeConfig = {
             if (isPrefetch) {
                 headers['X-AF-Prefetch'] = '1';
             }
-            return window.fetch(cacheKey, {
+            var opts = {
                 method: 'GET',
                 credentials: 'same-origin',
                 headers: headers
-            }).then(function(res) {
+            };
+            if (signal) {
+                opts.signal = signal;
+            }
+            return window.fetch(cacheKey, opts).then(function(res) {
                 if (!res.ok) {
                     throw new Error('Partial fetch non-OK');
                 }
@@ -299,8 +369,12 @@ window.FontAwesomeConfig = {
                 }
                 activePrefetches++;
                 (function(key) {
+                    var ctrl = typeof window.AbortController === 'function' ? new window.AbortController() : null;
+                    if (ctrl) {
+                        activeIdleControllers.set(key, ctrl);
+                    }
                     var entry = { promise: null, resolved: null, ts: Date.now() };
-                    var promise = fetchPartial(key, true).then(function(data) {
+                    var promise = fetchPartial(key, true, ctrl ? ctrl.signal : null).then(function(data) {
                         entry.resolved = data;
                         return data;
                     }).catch(function() {
@@ -310,6 +384,9 @@ window.FontAwesomeConfig = {
                         }
                         return null;
                     }).finally(function() {
+                        if (ctrl && activeIdleControllers.get(key) === ctrl) {
+                            activeIdleControllers.delete(key);
+                        }
                         activePrefetches = Math.max(0, activePrefetches - 1);
                         drainPrefetchQueue();
                     });
@@ -384,7 +461,62 @@ window.FontAwesomeConfig = {
 
         var lastPointerDownNav = null;
 
-        function applySwap(data, parsedTarget, cacheKey, pushState, targetUrl) {
+        function getCurrentViewFromBody() {
+            if (!document.body) {
+                return '';
+            }
+            var parts = document.body.className.split(/\s+/);
+            for (var i = 0; i < parts.length; i++) {
+                if (parts[i].indexOf('asgaros-forum-') === 0) {
+                    return parts[i].slice('asgaros-forum-'.length);
+                }
+            }
+            return '';
+        }
+
+        function saveCurrentHistorySnapshot(clickedUrlKey) {
+            var liveWrapper = getWrapper();
+            if (!liveWrapper) {
+                return;
+            }
+            var curKey;
+            try {
+                curKey = normalizeCacheKey(window.location.href);
+            } catch (err) {
+                return;
+            }
+            // Optimistically mark the clicked topic row as read in the outgoing snapshot so Back is instant and accurate.
+            if (clickedUrlKey) {
+                var links = liveWrapper.querySelectorAll('.topic-name > a[href]');
+                for (var i = 0; i < links.length; i++) {
+                    try {
+                        if (normalizeCacheKey(links[i].href) === clickedUrlKey) {
+                            var row = links[i].closest('.content-element');
+                            var icon = row ? row.querySelector('.topic-status.unread') : null;
+                            if (icon) {
+                                icon.classList.remove('unread');
+                                icon.classList.add('read');
+                            }
+                            break;
+                        }
+                    } catch (err) {
+                        // Ignore malformed href.
+                    }
+                }
+            }
+            pruneHistoryCache();
+            historyCache.set(curKey, {
+                ok: true,
+                title: document.title,
+                view: getCurrentViewFromBody(),
+                topicId: (window.wpApiSettings && window.wpApiSettings.topicid) ? window.wpApiSettings.topicid : 0,
+                html: liveWrapper.outerHTML,
+                scrollY: window.pageYOffset,
+                ts: Date.now()
+            });
+        }
+
+        function applySwap(data, parsedTarget, cacheKey, pushState, targetUrl, restoreScrollY) {
             var newWrapper = data._wrapper;
             if (!newWrapper && typeof data.html === 'string') {
                 var parsedDoc = new window.DOMParser().parseFromString(data.html, 'text/html');
@@ -394,6 +526,9 @@ window.FontAwesomeConfig = {
             if (!newWrapper || !liveWrapper) {
                 window.location.href = targetUrl;
                 return;
+            }
+            if (pushState) {
+                saveCurrentHistorySnapshot(cacheKey);
             }
             // Clear reference so a detached node is never reused twice.
             data._wrapper = null;
@@ -413,7 +548,9 @@ window.FontAwesomeConfig = {
 
             activateSpeculativeVisit(newWrapper);
 
-            if (parsedTarget.hash) {
+            if (typeof restoreScrollY === 'number') {
+                window.scrollTo(0, restoreScrollY);
+            } else if (parsedTarget.hash) {
                 var anchor = document.getElementById(parsedTarget.hash.slice(1));
                 if (anchor && typeof anchor.scrollIntoView === 'function') {
                     anchor.scrollIntoView({ behavior: 'auto', block: 'start' });
@@ -447,6 +584,16 @@ window.FontAwesomeConfig = {
                 return;
             }
 
+            // On Back/Forward (popstate), serve instantly from in-memory historyCache (0 network, 0 server CPU).
+            if (!pushState) {
+                pruneHistoryCache();
+                var histEntry = historyCache.get(cacheKey);
+                if (histEntry && (Date.now() - histEntry.ts) <= PARTIAL_TTL_MS) {
+                    applySwap(histEntry, parsedTarget, cacheKey, false, targetUrl, histEntry.scrollY);
+                    return;
+                }
+            }
+
             prunePartialCache();
             var cached = partialCache.get(cacheKey);
 
@@ -456,6 +603,9 @@ window.FontAwesomeConfig = {
                 applySwap(cached.resolved, parsedTarget, cacheKey, pushState, targetUrl);
                 return;
             }
+
+            // Active navigation miss: immediately abort unrelated idle prefetches so our click gets 100% of the server CPU!
+            abortIdlePrefetches(cacheKey);
 
             var loadingTimer = window.setTimeout(function() {
                 var w = getWrapper();

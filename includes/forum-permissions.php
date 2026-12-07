@@ -71,12 +71,30 @@ class AsgarosForumPermissions {
             $this->site_admin_cache[$uid] = is_multisite() ? is_super_admin($uid) : false;
         }
 
+        $sorted_missing = array_values($missing);
+        sort($sorted_missing, SORT_NUMERIC);
+        $cache_key   = 'uroles_'.md5($cap_key.':'.implode(',', $sorted_missing));
+        $cached_map  = AsgarosForumCache::get('users', $cache_key, $roles_found);
+        if ($roles_found && is_array($cached_map)) {
+            foreach ($cached_map as $uid => $pair) {
+                $uid = (int) $uid;
+                if (isset($pair[0])) {
+                    $this->forum_role_cache[$uid] = $pair[0];
+                }
+                if (isset($pair[1]) && $pair[1]) {
+                    $this->site_admin_cache[$uid] = true;
+                }
+            }
+            return;
+        }
+
         $rows = $wpdb->get_results(
             $wpdb->prepare(
-                "SELECT user_id, meta_key, meta_value FROM {$wpdb->usermeta} WHERE user_id IN (".implode(',', $missing).") AND meta_key IN ('asgarosforum_role', %s);",
+                "SELECT user_id, meta_key, meta_value FROM {$wpdb->usermeta} WHERE user_id IN (".implode(',', $sorted_missing).") AND meta_key IN ('asgarosforum_role', %s);",
                 $cap_key
             )
         );
+        $to_cache = array();
         if (!empty($rows)) {
             foreach ($rows as $row) {
                 $uid = (int) $row->user_id;
@@ -90,6 +108,12 @@ class AsgarosForumPermissions {
                 }
             }
         }
+        foreach ($sorted_missing as $uid) {
+            if ($this->forum_role_cache[$uid] !== 'normal' || !empty($this->site_admin_cache[$uid])) {
+                $to_cache[$uid] = array($this->forum_role_cache[$uid], !empty($this->site_admin_cache[$uid]));
+            }
+        }
+        AsgarosForumCache::set('users', $cache_key, $to_cache, 300);
     }
 
     public function initialize() {

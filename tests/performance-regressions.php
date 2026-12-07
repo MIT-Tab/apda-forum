@@ -538,6 +538,27 @@ if (is_file($fast_partial_path)) {
     );
     forum_assert(empty($miss_after_write['hit']), 'Content write must synchronously invalidate overview edge cache');
 
+    // Re-store both overview and topic, then verify read-only bump_user($u_mod, false) evicts overview while keeping topic warm!
+    AsgarosForumEdgeCache::store_partial($u_mod, 'overview', '/forum/', false, $overview_json, '/forum');
+    AsgarosForumEdgeCache::store_partial($u_mod, 'topic', '/forum/topic/42/', true, $topic_json, '/forum');
+    AsgarosForumEdgeCache::bump_user($u_mod, false);
+    $miss_ov_after_read = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'REQUEST_URI' => '/forum/'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    $still_hit_topic_after_read = apda_fast_partial_try_serve(
+        array('REQUEST_METHOD' => 'GET', 'HTTP_X_AF_PARTIAL' => '1', 'HTTP_X_AF_PREFETCH' => '1', 'REQUEST_URI' => '/forum/topic/42/'),
+        array($cookie_name => $valid_cookie),
+        $mock_redis,
+        '/forum',
+        ''
+    );
+    forum_assert(empty($miss_ov_after_read['hit']), 'Read-marker bump_user(false) must invalidate overview list cache');
+    forum_assert(!empty($still_hit_topic_after_read['hit']), 'Read-marker bump_user(false) must keep prefetched topic cache warm');
+
     // Re-store and verify logout immediately revokes session.
     AsgarosForumEdgeCache::store_partial($u_mod, 'overview', '/forum/', false, $overview_json, '/forum');
     AsgarosForumEdgeCache::revoke_session($u_mod);
@@ -553,6 +574,27 @@ if (is_file($fast_partial_path)) {
     if ($orig_cookie === null) { unset($_COOKIE[$cookie_name]); } else { $_COOKIE[$cookie_name] = $orig_cookie; }
     AsgarosForumEdgeCache::set_client_for_test(null);
 }
+
+// 22. Verify AsgarosForumCache::remember() singleflight loader and cached overview user/role priming (0 SQL on warm cache).
+add_filter('asgarosforum_enable_object_cache', $enable_cache_cb);
+$remember_calls = 0;
+$rem1 = AsgarosForumCache::remember('content', 'sf_test_key', 60, function () use (&$remember_calls) {
+    $remember_calls++;
+    return array('v' => 42);
+});
+$rem2 = AsgarosForumCache::remember('content', 'sf_test_key', 60, function () use (&$remember_calls) {
+    $remember_calls++;
+    return array('v' => 99);
+});
+forum_assert($remember_calls === 1 && $rem1['v'] === 42 && $rem2['v'] === 42, 'AsgarosForumCache::remember() must invoke loader once and serve cached value on hit');
+
+$af_fresh1 = new AsgarosForum();
+$af_fresh1->prime_username_users(array($u_mod, $u_ban, $u_hist));
+$af_fresh2 = new AsgarosForum();
+$q_before_uprime = $wpdb->num_queries;
+$af_fresh2->prime_username_users(array($u_mod, $u_ban, $u_hist));
+forum_assert($wpdb->num_queries === $q_before_uprime, 'Warm cached prime_username_users() + preload_roles() must run 0 SQL queries');
+remove_filter('asgarosforum_enable_object_cache', $enable_cache_cb);
 
 // Clean up remaining test fixtures.
 foreach (array($t1->topic_id, $t2->topic_id, $t3->topic_id, $single_topic->topic_id) as $tid) {
