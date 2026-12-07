@@ -801,10 +801,27 @@ class AsgarosForumContent {
         );
         $cache_key = 'topics_f'.((int) $forum_id).'_o'.((int) $topic_offset).'_n'.((int) $number_of_topics);
         if ($can_cache) {
-            $cached = AsgarosForumCache::get('content', $cache_key, $found);
-            if ($found && is_array($cached)) {
-                return $cached;
-            }
+            $results = AsgarosForumCache::remember('content', $cache_key, 300, function () use ($forum_id, $query_limit) {
+                $q = $this->asgarosforum->db->prepare(
+                    "SELECT t.id, t.name, t.slug, t.views, t.sticky, t.closed, t.author_id,
+                            COALESCE(ps.answers, 0) AS answers,
+                            COALESCE(ps.last_post_id, 0) AS last_post_id
+                     FROM {$this->asgarosforum->tables->topics} AS t
+                     LEFT JOIN (
+                         SELECT parent_id, MAX(id) AS last_post_id, (COUNT(*) - 1) AS answers
+                         FROM {$this->asgarosforum->tables->posts}
+                         WHERE forum_id = %d
+                         GROUP BY parent_id
+                     ) AS ps ON ps.parent_id = t.id
+                     WHERE t.parent_id = %d AND t.sticky = 0 AND t.approved = 1
+                     ORDER BY ps.last_post_id DESC {$query_limit};",
+                    $forum_id,
+                    $forum_id
+                );
+                $rows = $this->asgarosforum->db->get_results($q);
+                return is_array($rows) ? $rows : array();
+            });
+            return $results;
         }
 
         if ($query_order === $default_order && !has_filter('asgarosforum_overwrite_get_topics_query')) {

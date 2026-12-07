@@ -68,7 +68,7 @@ class AsgarosForumUnread {
                     update_user_meta($this->user_id, 'asgarosforum_unread_cleared', $current_time);
                     delete_user_meta($this->user_id, 'asgarosforum_unread_exclude');
                     if (class_exists('AsgarosForumEdgeCache')) {
-                        AsgarosForumEdgeCache::bump_user($this->user_id);
+                        AsgarosForumEdgeCache::bump_user($this->user_id, false);
                     }
                 } else {
                     setcookie('asgarosforum_unread_cleared', $current_time, 2147483647, COOKIEPATH, COOKIE_DOMAIN);
@@ -124,7 +124,7 @@ class AsgarosForumUnread {
             if ($this->user_id) {
                 update_user_meta($this->user_id, 'asgarosforum_unread_exclude', $this->excluded_items);
                 if (class_exists('AsgarosForumEdgeCache')) {
-                    AsgarosForumEdgeCache::bump_user($this->user_id);
+                    AsgarosForumEdgeCache::bump_user($this->user_id, false);
                 }
             } else {
                 setcookie('asgarosforum_unread_exclude', json_encode($this->excluded_items), 2147483647, COOKIEPATH, COOKIE_DOMAIN);
@@ -163,41 +163,36 @@ class AsgarosForumUnread {
             return $this->topic_latest_by_forum_cache;
         }
 
-        $cached = AsgarosForumCache::get('content', 'topic_latest_by_forum', $found);
-        if ($found && is_array($cached)) {
-            $this->topic_latest_by_forum_cache = $cached;
-            return $this->topic_latest_by_forum_cache;
-        }
+        $by_forum = AsgarosForumCache::remember('content', 'topic_latest_by_forum', 300, function () {
+            $rows = $this->asgarosforum->db->get_results(
+                "SELECT t.id AS topic_id, t.parent_id AS forum_id, p.id AS max_id, p.date AS max_date, p.author_id AS max_author_id
+                 FROM {$this->asgarosforum->tables->topics} AS t
+                 INNER JOIN (
+                     SELECT parent_id, MAX(id) AS max_id
+                     FROM {$this->asgarosforum->tables->posts}
+                     GROUP BY parent_id
+                 ) AS lp ON lp.parent_id = t.id
+                 INNER JOIN {$this->asgarosforum->tables->posts} AS p ON p.id = lp.max_id
+                 WHERE t.approved = 1
+                 ORDER BY lp.max_id DESC;"
+            );
 
-        $rows = $this->asgarosforum->db->get_results(
-            "SELECT t.id AS topic_id, t.parent_id AS forum_id, p.id AS max_id, p.date AS max_date, p.author_id AS max_author_id
-             FROM {$this->asgarosforum->tables->topics} AS t
-             INNER JOIN (
-                 SELECT parent_id, MAX(id) AS max_id
-                 FROM {$this->asgarosforum->tables->posts}
-                 GROUP BY parent_id
-             ) AS lp ON lp.parent_id = t.id
-             INNER JOIN {$this->asgarosforum->tables->posts} AS p ON p.id = lp.max_id
-             WHERE t.approved = 1
-             ORDER BY lp.max_id DESC;"
-        );
-
-        $by_forum = array();
-        if (!empty($rows)) {
-            foreach ($rows as $row) {
-                $fid              = (int) $row->forum_id;
-                $by_forum[$fid][] = array(
-                    (int) $row->topic_id,
-                    (int) $row->max_id,
-                    (string) $row->max_date,
-                    (int) $row->max_author_id,
-                );
+            $grouped = array();
+            if (!empty($rows)) {
+                foreach ($rows as $row) {
+                    $fid             = (int) $row->forum_id;
+                    $grouped[$fid][] = array(
+                        (int) $row->topic_id,
+                        (int) $row->max_id,
+                        (string) $row->max_date,
+                        (int) $row->max_author_id,
+                    );
+                }
             }
-        }
+            return $grouped;
+        });
 
-        AsgarosForumCache::set('content', 'topic_latest_by_forum', $by_forum, 300);
-        $this->topic_latest_by_forum_cache = $by_forum;
-
+        $this->topic_latest_by_forum_cache = is_array($by_forum) ? $by_forum : array();
         return $this->topic_latest_by_forum_cache;
     }
 

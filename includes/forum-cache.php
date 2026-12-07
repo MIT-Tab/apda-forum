@@ -26,6 +26,33 @@ class AsgarosForumCache {
         self::$local_generations = array();
     }
 
+    public static function prime_generations(array $buckets) {
+        if (!self::enabled() || empty($buckets) || !function_exists('wp_cache_get_multiple')) {
+            return;
+        }
+        $missing = array();
+        foreach ($buckets as $b) {
+            if (!isset(self::$local_generations[$b])) {
+                $missing[$b] = 'gen_'.$b;
+            }
+        }
+        if (empty($missing)) {
+            return;
+        }
+        $vals = wp_cache_get_multiple(array_values($missing), self::GROUP);
+        if (!is_array($vals)) {
+            return;
+        }
+        foreach ($missing as $bucket => $cache_key) {
+            $gen = isset($vals[$cache_key]) ? $vals[$cache_key] : false;
+            if (!is_numeric($gen) || (int) $gen < 1) {
+                $gen = 1;
+                wp_cache_set($cache_key, $gen, self::GROUP, 0);
+            }
+            self::$local_generations[$bucket] = (int) $gen;
+        }
+    }
+
     public static function get_generation($bucket) {
         if (isset(self::$local_generations[$bucket])) {
             return self::$local_generations[$bucket];
@@ -94,6 +121,48 @@ class AsgarosForumCache {
         }
 
         return wp_cache_set(self::build_key($buckets, $key), $value, self::GROUP, $ttl);
+    }
+
+    /**
+     * Singleflight-coalesced cache loader: prevents concurrent reader stampedes after a write
+     * bumps a generation key. Zero stale reads: followers wait briefly for the single leader to
+     * populate the new generation key rather than all hitting MySQL simultaneously.
+     */
+    public static function remember($buckets, $key, $ttl, callable $loader) {
+        if (!self::enabled()) {
+            return $loader();
+        }
+
+        $full_key = self::build_key($buckets, $key);
+        $cached   = wp_cache_get($full_key, self::GROUP, false, $found);
+        if ($found) {
+            return $cached;
+        }
+
+        $lock_key = 'lock:'.$full_key;
+        $got_lock = wp_cache_add($lock_key, 1, self::GROUP, 2);
+        if ($got_lock) {
+            try {
+                $value = $loader();
+                wp_cache_set($full_key, $value, self::GROUP, $ttl);
+                return $value;
+            } finally {
+                wp_cache_delete($lock_key, self::GROUP);
+            }
+        }
+
+        // Follower: wait briefly (max ~30 ms) for the singleflight leader to populate the fresh key.
+        for ($i = 0; $i < 15; $i++) {
+            usleep(2000);
+            $cached = wp_cache_get($full_key, self::GROUP, false, $found);
+            if ($found) {
+                return $cached;
+            }
+        }
+
+        $value = $loader();
+        wp_cache_set($full_key, $value, self::GROUP, $ttl);
+        return $value;
     }
 
     public static function get_raw($key, &$found = null) {

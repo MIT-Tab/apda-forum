@@ -128,14 +128,15 @@ if (!function_exists('apda_fast_partial_try_serve')) {
             $ugen = (isset($meta[2]) && is_numeric($meta[2]) && (int) $meta[2] >= 1) ? (int) $meta[2] : 1;
             $rgen = (isset($meta[3]) && is_numeric($meta[3]) && (int) $meta[3] >= 1) ? (int) $meta[3] : 1;
 
-            $user_gen_raw = $redis->get($prefix.'ugen:'.$uid);
-            $user_gen     = (is_numeric($user_gen_raw) && (int) $user_gen_raw >= 1) ? (int) $user_gen_raw : 1;
+            $ugens    = $redis->mget(array($prefix.'ugen:'.$uid, $prefix.'tsgen:'.$uid));
+            $user_gen = (isset($ugens[0]) && is_numeric($ugens[0]) && (int) $ugens[0] >= 1) ? (int) $ugens[0] : 1;
+            $ts_gen   = (isset($ugens[1]) && is_numeric($ugens[1]) && (int) $ugens[1] >= 1) ? (int) $ugens[1] : 1;
 
             $keys = array(
                 $prefix.'p:'.$sig.':'.$cgen.':'.$ugen.':0:'.$user_gen.':any:'.$uri_hash,
             );
             if ($is_prefetch) {
-                $keys[] = $prefix.'p:'.$sig.':'.$cgen.':'.$ugen.':'.$rgen.':'.$user_gen.':spec:'.$uri_hash;
+                $keys[] = $prefix.'p:'.$sig.':'.$cgen.':'.$ugen.':'.$rgen.':'.$ts_gen.':spec:'.$uri_hash;
             }
 
             $payloads = $redis->mget($keys);

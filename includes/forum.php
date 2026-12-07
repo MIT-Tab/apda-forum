@@ -425,7 +425,7 @@ class AsgarosForum {
     }
 
     public function bump_user_cache_on_role_meta($meta_id, $object_id, $meta_key) {
-        if ($meta_key === 'asgarosforum_role') {
+        if ($meta_key === 'asgarosforum_role' || strpos((string) $meta_key, 'capabilities') !== false) {
             AsgarosForumCache::bump('users');
         }
     }
@@ -493,7 +493,7 @@ class AsgarosForum {
         if ($user_id > 0) {
             $this->unread->prepare_unread_status();
             $this->unread->mark_topic_read_by_id($topic_id);
-            AsgarosForumEdgeCache::bump_user($user_id);
+            AsgarosForumEdgeCache::bump_user($user_id, false);
         }
 
         return new WP_REST_Response(array('status' => true), 200);
@@ -1436,6 +1436,7 @@ class AsgarosForum {
     }
 
     public function forum() {
+        AsgarosForumCache::prime_generations(array('content', 'users', 'forums'));
         if (is_user_logged_in() && !$this->has_error() && !$this->is_partial_request()) {
             AsgarosForumEdgeCache::prime_session(get_current_user_id());
         }
@@ -2202,22 +2203,17 @@ class AsgarosForum {
     private $forum_post_stats_raw = null;
     private function get_forum_post_stats_raw() {
         if ($this->forum_post_stats_raw === null) {
-            $cached = AsgarosForumCache::get('content', 'forum_post_stats_raw', $stats_found);
-            if ($stats_found && is_array($cached)) {
-                $this->forum_post_stats_raw = $cached;
-            } else {
-                $this->forum_post_stats_raw = $this->db->get_results(
+            $res = AsgarosForumCache::remember('content', 'forum_post_stats_raw', 300, function () {
+                $rows = $this->db->get_results(
                     "SELECT t.parent_id AS forum_id, COUNT(*) AS post_counter, MAX(p.id) AS last_post_id
                      FROM {$this->tables->posts} AS p
                      INNER JOIN {$this->tables->topics} AS t ON p.parent_id = t.id
                      WHERE t.approved = 1
                      GROUP BY t.parent_id;"
                 );
-                if (!is_array($this->forum_post_stats_raw)) {
-                    $this->forum_post_stats_raw = array();
-                }
-                AsgarosForumCache::set('content', 'forum_post_stats_raw', $this->forum_post_stats_raw, 300);
-            }
+                return is_array($rows) ? $rows : array();
+            });
+            $this->forum_post_stats_raw = is_array($res) ? $res : array();
         }
         return $this->forum_post_stats_raw;
     }
@@ -2579,8 +2575,15 @@ class AsgarosForum {
 
         if (!empty($missing)) {
             global $wpdb;
-            $rows = $wpdb->get_results("SELECT ID, display_name, user_nicename, user_email FROM {$wpdb->users} WHERE ID IN (".implode(',', $missing).');');
-            foreach ($missing as $uid) {
+            $sorted_missing = array_values($missing);
+            sort($sorted_missing, SORT_NUMERIC);
+            $u_cache_key = 'lusers_'.md5(implode(',', $sorted_missing));
+            $rows        = AsgarosForumCache::get('users', $u_cache_key, $u_found);
+            if (!$u_found || !is_array($rows)) {
+                $rows = $wpdb->get_results("SELECT ID, display_name, user_nicename, user_email FROM {$wpdb->users} WHERE ID IN (".implode(',', $sorted_missing).');');
+                AsgarosForumCache::set('users', $u_cache_key, is_array($rows) ? $rows : array(), 300);
+            }
+            foreach ($sorted_missing as $uid) {
                 $this->light_user_cache[$uid]     = false;
                 $this->plain_username_cache[$uid] = false;
             }
