@@ -332,6 +332,8 @@ class FastBootAssetTests(unittest.TestCase):
         self.assertIn('apda-unified-nav', brand_src)
         self.assertIn('apda-nav/apda-nav.css', brand_src)
         self.assertIn('apda-nav/apda-nav.js', brand_src)
+        self.assertIn('upgrade_recent_results_embed', brand_src)
+        self.assertIn('recent-results/?embed=1', brand_src)
         self.assertIn('bvp-600.woff2', brand_src)
         self.assertIn('apda_theme', brand_src)
 
