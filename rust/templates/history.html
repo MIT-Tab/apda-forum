@@ -2,25 +2,25 @@
 {% block content %}
 <div class="af-page-head">
   <div>
-    <h1 class="af-page-title">Post History: {{ data.profile.name }}</h1>
+    <h1 class="main-title">Post History: {{ data.profile.name }}</h1>
     <p class="af-page-sub">{{ data.profile.post_count }} total posts</p>
   </div>
   <a class="af-btn" href="/forum/profile/{{ data.profile.slug }}/">&laquo; Back to Profile</a>
 </div>
 
-<section class="af-card">
-  <div class="af-card-head"><span>Posts</span></div>
+<section class="content-container">
+  <div class="title-element"><span>Posts</span></div>
   {% if not data.posts %}
   <div style="padding:20px;color:var(--apda-muted)">No visible posts by this user.</div>
   {% endif %}
   {% for p in data.posts %}
   <div class="af-row">
     <div>
-      <a class="af-forum-title" href="/forum/topic/{{ p.topic_slug }}/#postid-{{ p.post_id }}">{{ p.topic_name }}</a>
-      <p class="af-forum-desc">{{ p.excerpt }}</p>
+      <a class="forum-title" href="/forum/topic/{{ p.topic_slug }}/#postid-{{ p.post_id }}">{{ p.topic_name }}</a>
+      <p class="forum-description">{{ p.excerpt }}</p>
     </div>
-    <div class="af-counts"><a href="/forum/forum/{{ p.forum_slug }}/">{{ p.forum_name }}</a></div>
-    <div class="af-lastpost" title="{{ p.date_full }}">{{ p.date_rel }}</div>
+    <div class="forum-stats"><a href="/forum/forum/{{ p.forum_slug }}/">{{ p.forum_name }}</a></div>
+    <div class="forum-poster" title="{{ p.date_full }}">{{ p.date_rel }}</div>
   </div>
   {% endfor %}
 </section>

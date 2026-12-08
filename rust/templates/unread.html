@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="af-page-head">
-  <h1 class="af-page-title">Unread Topics</h1>
+  <h1 class="main-title">Unread Topics</h1>
   {% if current_user %}
   <form method="post" action="/forum/markallread/">
     <input type="hidden" name="csrf_token" value="{{ csrf_read }}">
@@ -10,19 +10,23 @@
   {% endif %}
 </div>
 
-<section class="af-card">
-  <div class="af-card-head"><span>Unread ({{ topics | length }})</span></div>
+<section class="content-container">
+  <div class="title-element"><span>Unread Topics</span><span>{{ topics | length }}</span></div>
   {% if not topics %}
   <div style="padding:20px;color:var(--apda-muted)">You're all caught up — no unread topics!</div>
   {% endif %}
   {% for t in topics %}
-  <div class="af-row">
-    <div>
-      <a class="af-forum-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
-      <div class="af-forum-desc">in <a href="/forum/forum/{{ t.forum_slug }}/">{{ t.forum_name }}</a> &middot; started by <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a></div>
+  <div class="topic-element">
+    <div class="forum-status-icon topic-status-icon">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg>
     </div>
-    <div class="af-counts"><strong>{{ t.answers }}</strong> Replies<br><strong>{{ t.views }}</strong> Views</div>
-    <div class="af-lastpost">{{ t.last_post_rel }}</div>
+    <div>
+      <a class="topic-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
+      <div class="forum-description">in <a href="/forum/forum/{{ t.forum_slug }}/">{{ t.forum_name }}</a> &middot; by <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a></div>
+      <div class="forum-meta-mobile">{{ t.answers }} Answers &middot; {{ t.views }} Views</div>
+    </div>
+    <div class="forum-stats"><strong>{{ t.answers }}</strong> Answers<br><strong>{{ t.views }}</strong> Views</div>
+    <div class="forum-poster">{{ t.last_post_rel }}</div>
   </div>
   {% endfor %}
 </section>

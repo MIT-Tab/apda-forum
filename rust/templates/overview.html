@@ -1,42 +1,66 @@
 {% extends "base.html" %}
+{% macro forum_svg(kind) -%}
+  {%- if kind == "bullhorn" -%}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2a1 1 0 0 0 1 1h2l4 5h2l-2-5h2l7 4V6l-7 4H4a1 1 0 0 0-1 1z"/></svg>
+  {%- elif kind == "university" -%}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h18L12 3 3 10z"/><line x1="5" y1="10" x2="5" y2="18"/><line x1="9.5" y1="10" x2="9.5" y2="18"/><line x1="14.5" y1="10" x2="14.5" y2="18"/><line x1="19" y1="10" x2="19" y2="18"/><line x1="2" y1="20" x2="22" y2="20"/></svg>
+  {%- elif kind == "gavel" -%}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4l6 6-3 3-6-6 3-3z"/><path d="M8 10l6 6"/><path d="M3 21l8-8"/><line x1="14" y1="20" x2="21" y2="20"/></svg>
+  {%- elif kind == "hand" -%}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V5a2 2 0 0 0-4 0v9"/><path d="M18 11a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-2a8 8 0 0 1-7-4l-2-3.5a1.8 1.8 0 0 1 3-1.8L6 15"/></svg>
+  {%- elif kind == "users" -%}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+  {%- elif kind == "gamepad" -%}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="4"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.5" cy="13" r="1" fill="currentColor"/></svg>
+  {%- elif kind == "book" -%}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+  {%- elif kind == "lock" -%}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+  {%- else -%}
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm15 4h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-4v-2h5a3 3 0 0 0 3-3V8z"/></svg>
+  {%- endif -%}
+{%- endmacro %}
 {% block content %}
 <div class="af-page-head">
   <div>
-    <h1 class="af-page-title">{{ options.forum_title }}</h1>
+    <h1 class="main-title">{{ options.forum_title }}</h1>
     {% if options.forum_description %}<p class="af-page-sub">{{ options.forum_description }}</p>{% endif %}
   </div>
 </div>
 
 {% if not overview.categories %}
-<div class="af-card"><div style="padding:20px;color:var(--apda-muted)">There are no forums available to your account yet.</div></div>
+<div class="content-container"><div style="padding:20px;color:var(--apda-muted)">There are no forums available to your account yet.</div></div>
 {% endif %}
 
 {% for cat in overview.categories %}
-<section class="af-card" aria-labelledby="cat-{{ cat.id }}">
-  <div class="af-card-head" id="cat-{{ cat.id }}"><span>{{ cat.name }}</span></div>
+<section class="content-container" aria-labelledby="cat-{{ cat.id }}">
+  <div class="title-element" id="cat-{{ cat.id }}"><span>{{ cat.name }}</span></div>
   {% for f in cat.forums %}
-  <div class="af-row">
+  <div class="forum-element">
+    <div class="forum-status-icon{% if f.status == 'closed' %} is-closed{% endif %}">{{ forum_svg(f.icon_key) }}</div>
     <div>
-      <a class="af-forum-title" href="/forum/forum/{{ f.slug }}/">{{ f.name }}</a>
+      <a class="forum-title" href="/forum/forum/{{ f.slug }}/">{{ f.name }}</a>
       {% if f.status == "closed" %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
       {% if f.status == "private" %}<span class="af-badge">Private</span>{% endif %}
-      {% if f.description %}<p class="af-forum-desc">{{ f.description }}</p>{% endif %}
+      {% if f.description %}<p class="forum-description">{{ f.description }}</p>{% endif %}
+      <div class="forum-meta-mobile">{{ f.topic_count }} Topics &middot; {{ f.post_count }} Posts</div>
       {% if f.subforums %}
       <div class="af-subforum-pills">
+        <span>Subforums:</span>
         {% for sf in f.subforums %}
         <a class="af-subforum-pill" href="/forum/forum/{{ sf.slug }}/">{{ sf.name }}</a>
         {% endfor %}
       </div>
       {% endif %}
     </div>
-    <div class="af-counts">
+    <div class="forum-stats">
       <strong>{{ f.topic_count }}</strong> Topics<br>
       <strong>{{ f.post_count }}</strong> Posts
     </div>
-    <div class="af-lastpost">
+    <div class="forum-poster">
       {% if f.last_topic_slug %}
-      <a class="af-lastpost-topic" href="/forum/topic/{{ f.last_topic_slug }}/">{{ f.last_topic_name }}</a>
-      by <a href="/forum/profile/{{ f.last_author_slug }}/">{{ f.last_author_name }}</a> &middot; {{ f.last_post_rel }}
+      Last post: <a class="forum-poster-topic" href="/forum/topic/{{ f.last_topic_slug }}/">{{ f.last_topic_name }}</a>
+      <span>{{ f.last_post_rel }} &middot; <a href="/forum/profile/{{ f.last_author_slug }}/"{% if f.last_author_color %} style="color:{{ f.last_author_color }};font-weight:600"{% endif %}>{{ f.last_author_name }}</a></span>
       {% else %}
       <span>No posts yet</span>
       {% endif %}
@@ -47,19 +71,31 @@
 {% endfor %}
 
 {% if options.show_statistics %}
-<section class="af-card" aria-label="Forum Statistics">
-  <div class="af-card-head af-card-head-sub"><span>Forum Statistics</span></div>
+<section class="content-container" id="statistics" aria-label="Forum Statistics">
+  <div class="title-element"><span>Statistics</span></div>
   <div class="af-stats-grid">
-    <div><div class="af-stat-num">{{ overview.stats.topics }}</div><div class="af-stat-lbl">Topics</div></div>
-    <div><div class="af-stat-num">{{ overview.stats.posts }}</div><div class="af-stat-lbl">Posts</div></div>
-    <div><div class="af-stat-num">{{ overview.stats.users }}</div><div class="af-stat-lbl">Users</div></div>
+    <div class="af-stat-item">
+      <svg class="af-stat-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <div><div class="af-stat-num">{{ overview.stats.topics }}</div><div class="af-stat-lbl">Topics</div></div>
+    </div>
+    <div class="af-stat-item">
+      <svg class="af-stat-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      <div><div class="af-stat-num">{{ overview.stats.posts }}</div><div class="af-stat-lbl">Posts</div></div>
+    </div>
+    <div class="af-stat-item">
+      <svg class="af-stat-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <div><div class="af-stat-num">{{ overview.stats.users }}</div><div class="af-stat-lbl">Users</div></div>
+    </div>
     {% if overview.stats.newest_member_name %}
-    <div><div class="af-stat-num" style="font-size:15px"><a href="/forum/profile/{{ overview.stats.newest_member_slug }}/">{{ overview.stats.newest_member_name }}</a></div><div class="af-stat-lbl">Newest Member</div></div>
+    <div class="af-stat-item">
+      <svg class="af-stat-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <div><div class="af-stat-num" style="font-size:14.5px"><a href="/forum/profile/{{ overview.stats.newest_member_slug }}/">{{ overview.stats.newest_member_name }}</a></div><div class="af-stat-lbl">Newest Member</div></div>
+    </div>
     {% endif %}
   </div>
   {% if options.show_who_is_online %}
   <div class="af-online-bar">
-    <strong>Online ({{ overview.stats.online_count }}):</strong>
+    <strong>Who is online ({{ overview.stats.online_count }}):</strong>
     {% if overview.stats.online_users %}
       {% for ou in overview.stats.online_users %}{% if not loop.first %}, {% endif %}<a href="/forum/profile/{{ ou.slug }}/">{{ ou.name }}</a>{% endfor %}
     {% else %}

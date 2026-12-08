@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="af-page-head">
-  <h1 class="af-page-title">Search Forum</h1>
+  <h1 class="main-title">Search Forum</h1>
 </div>
 
-<section class="af-card">
+<section class="content-container">
   <form class="af-form" method="get" action="/forum/search/" role="search">
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <input type="search" name="keywords" maxlength="200" value="{{ data.filters.keywords }}" placeholder="Search posts and topics…" style="flex:1;min-width:200px;padding:9px 12px;border-radius:8px;border:1px solid var(--apda-border);background:var(--apda-surface-alt);color:var(--apda-text);font:inherit">
+      <input type="search" name="keywords" maxlength="200" value="{{ data.filters.keywords }}" placeholder="{% if data.filters.search_in == 'posts' %}Search inside posts and threads…{% else %}Search threads by title…{% endif %}" style="flex:1;min-width:200px;padding:9px 12px;border-radius:8px;border:1px solid var(--apda-border);background:var(--apda-surface-alt);color:var(--apda-text);font:inherit">
       <button class="af-btn af-btn-primary" type="submit">Search</button>
     </div>
     <details{% if data.error or data.filters.search_scope or data.filters.search_author or data.filters.search_exclude or data.filters.search_from or data.filters.search_to or data.filters.search_in or data.filters.search_sort %} open{% endif %}>
@@ -48,8 +48,8 @@
         <div class="af-field">
           <label for="f-in">Search in</label>
           <select id="f-in" name="search_in">
-            <option value="">Titles and posts</option>
-            <option value="titles"{% if data.filters.search_in == "titles" %} selected{% endif %}>Topic titles only</option>
+            <option value="">Threads (titles)</option>
+            <option value="posts"{% if data.filters.search_in == "posts" %} selected{% endif %}>Posts (titles &amp; bodies)</option>
           </select>
         </div>
         <div class="af-field">
@@ -69,19 +69,37 @@
 {% endif %}
 
 {% if data.searched and not data.error %}
-<section class="af-card">
-  <div class="af-card-head"><span>Results ({{ data.total }})</span></div>
+<section class="content-container">
+  <div class="title-element">
+    {% if data.filters.search_in == "posts" %}
+    <span>Posts ({{ data.total }})</span>
+    <a href="{{ threads_toggle_url }}" style="color:#fff;font-size:12.5px;font-weight:500;text-decoration:underline">Search threads only</a>
+    {% else %}
+    <span>Threads ({{ data.total }})</span>
+    <a href="{{ posts_toggle_url }}" style="color:#fff;font-size:12.5px;font-weight:500;text-decoration:underline">Search post bodies instead &rarr;</a>
+    {% endif %}
+  </div>
   {% if not data.results %}
-  <div style="padding:20px;color:var(--apda-muted)">No matching posts found.</div>
+  <div style="padding:20px;color:var(--apda-muted)">
+    {% if data.filters.search_in == "posts" %}
+    No matching posts found. <a href="{{ threads_toggle_url }}">Back to thread search</a>
+    {% else %}
+    No matching threads found. <a href="{{ posts_toggle_url }}">Search inside post bodies instead &rarr;</a>
+    {% endif %}
+  </div>
   {% endif %}
   {% for r in data.results %}
   <div class="af-row">
     <div>
-      <a class="af-forum-title" href="/forum/topic/{{ r.topic_slug }}/#postid-{{ r.post_id }}">{{ r.topic_name }}</a>
-      <p class="af-forum-desc">{{ r.excerpt }}</p>
+      {% if data.filters.search_in == "posts" %}
+      <a class="forum-title" href="/forum/topic/{{ r.topic_slug }}/#postid-{{ r.post_id }}">{{ r.topic_name }}</a>
+      {% else %}
+      <a class="forum-title" href="/forum/topic/{{ r.topic_slug }}/">{{ r.topic_name }}</a>
+      {% endif %}
+      <p class="forum-description">{{ r.excerpt }}</p>
     </div>
-    <div class="af-counts"><a href="/forum/forum/{{ r.forum_slug }}/">{{ r.forum_name }}</a></div>
-    <div class="af-lastpost">
+    <div class="forum-stats"><a href="/forum/forum/{{ r.forum_slug }}/">{{ r.forum_name }}</a></div>
+    <div class="forum-poster">
       by <a href="/forum/profile/{{ r.author_slug }}/">{{ r.author_name }}</a><br>{{ r.date_rel }}
     </div>
   </div>

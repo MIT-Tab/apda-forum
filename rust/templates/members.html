@@ -2,7 +2,7 @@
 {% block content %}
 <div class="af-page-head">
   <div>
-    <h1 class="af-page-title">Members</h1>
+    <h1 class="main-title">Members</h1>
     <p class="af-page-sub">{{ data.total_members }} registered members</p>
   </div>
   <form method="get" action="/forum/members/" style="display:flex;gap:6px;flex-wrap:wrap">
@@ -17,8 +17,8 @@
   </form>
 </div>
 
-<section class="af-card">
-  <div class="af-card-head"><span>Members Directory</span></div>
+<section class="content-container">
+  <div class="title-element"><span>Members Directory</span></div>
   {% if not data.members %}
   <div style="padding:20px;color:var(--apda-muted)">No members matched that filter.</div>
   {% endif %}
@@ -27,12 +27,12 @@
     <div style="display:flex;align-items:center;gap:12px">
       {% if options.enable_avatars %}<img src="{{ m.avatar_url }}" alt="" width="40" height="40" style="border-radius:50%;object-fit:cover" loading="lazy">{% endif %}
       <div>
-        <a class="af-forum-title" href="/forum/profile/{{ m.slug }}/">{{ m.name }}</a>
-        <div class="af-forum-desc">Joined {{ m.registered }}</div>
+        <a class="forum-title" href="/forum/profile/{{ m.slug }}/">{{ m.name }}</a>
+        <div class="forum-description">Joined {{ m.registered }}</div>
       </div>
     </div>
-    <div class="af-counts"><strong>{{ m.post_count }}</strong> Posts</div>
-    <div class="af-lastpost"><a href="/forum/history/{{ m.slug }}/">View Post History</a></div>
+    <div class="forum-stats"><strong>{{ m.post_count }}</strong> Posts</div>
+    <div class="forum-poster"><a href="/forum/history/{{ m.slug }}/">View Post History</a></div>
   </div>
   {% endfor %}
 </section>

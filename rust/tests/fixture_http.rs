@@ -409,7 +409,7 @@ async fn category_isolation_across_overview_topic_activity_search_and_sso_revoke
     assert_eq!(st, StatusCode::OK);
     assert!(!search_html.contains("Board Confidential Agenda"));
 
-    // Board member CAN find the board topic in search
+    // Board member CAN find the board topic in default thread-first search (title matches)
     let (st, _, board_search) = send(
         &router,
         Request::get("/forum/search/?keywords=confidential")
@@ -419,7 +419,51 @@ async fn category_isolation_across_overview_topic_activity_search_and_sso_revoke
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert!(board_search.contains("Board Confidential Agenda"));
+    assert!(board_search.contains("Threads (1)"));
+    assert!(board_search.contains(r#"href="/forum/topic/board-confidential-agenda/""#));
+    assert!(board_search.contains("search_in=posts"));
+
+    // Body-only keyword ("budget") does NOT match default thread search, only pivots with search_in=posts
+    let (st, _, body_default) = send(
+        &router,
+        Request::get("/forum/search/?keywords=budget")
+            .header(header::COOKIE, &board_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(body_default.contains("Threads (0)"));
+    assert!(!body_default.contains("Board Confidential Agenda"));
+    assert!(body_default.contains("search_in=posts"));
+
+    let (st, _, body_posts_board) = send(
+        &router,
+        Request::get("/forum/search/?keywords=budget&search_in=posts")
+            .header(header::COOKIE, &board_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(body_posts_board.contains("Posts (1)"));
+    assert!(body_posts_board.contains("Board Confidential Agenda"));
+    assert!(
+        body_posts_board.contains(r#"href="/forum/topic/board-confidential-agenda/#postid-300""#)
+    );
+
+    // Post-body search still enforces category isolation for plain subscriber
+    let (st, _, body_posts_plain) = send(
+        &router,
+        Request::get("/forum/search/?keywords=budget&search_in=posts")
+            .header(header::COOKIE, &plain_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(body_posts_plain.contains("Posts (0)"));
+    assert!(!body_posts_plain.contains("Board Confidential Agenda"));
 
     // Revoking `sid-board` via signed /forum/sso/revoke/ immediately drops access
     let ts = chrono::Utc::now().timestamp();

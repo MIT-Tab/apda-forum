@@ -1,21 +1,21 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="af-page-head">
-  <h1 class="af-page-title">{{ heading }}</h1>
+  <h1 class="main-title">{{ heading }}</h1>
 </div>
 
 {% if queue_type == "reports" %}
-<section class="af-card">
-  <div class="af-card-head"><span>Reported Posts ({{ reports | length }})</span></div>
+<section class="content-container">
+  <div class="title-element"><span>Reported Posts ({{ reports | length }})</span></div>
   {% if not reports %}
   <div style="padding:20px;color:var(--apda-muted)">No open reports.</div>
   {% endif %}
   {% for rep in reports %}
   <div class="af-row">
     <div>
-      <a class="af-forum-title" href="/forum/topic/{{ rep.topic_slug }}/#postid-{{ rep.post_id }}">{{ rep.topic_name }}</a>
-      <p class="af-forum-desc">{{ rep.excerpt }}</p>
-      <div class="af-forum-desc">Author: {{ rep.author_name }} &middot; Reported by {{ rep.reporter_name }} &middot; {{ rep.date_rel }}</div>
+      <a class="forum-title" href="/forum/topic/{{ rep.topic_slug }}/#postid-{{ rep.post_id }}">{{ rep.topic_name }}</a>
+      <p class="forum-description">{{ rep.excerpt }}</p>
+      <div class="forum-description">Author: {{ rep.author_name }} &middot; Reported by {{ rep.reporter_name }} &middot; {{ rep.date_rel }}</div>
     </div>
     <div></div>
     <div style="text-align:right">
@@ -28,16 +28,16 @@
   {% endfor %}
 </section>
 {% else %}
-<section class="af-card">
-  <div class="af-card-head"><span>Unapproved Topics ({{ topics | length }})</span></div>
+<section class="content-container">
+  <div class="title-element"><span>Unapproved Topics ({{ topics | length }})</span></div>
   {% if not topics %}
   <div style="padding:20px;color:var(--apda-muted)">No topics awaiting approval.</div>
   {% endif %}
   {% for t in topics %}
   <div class="af-row">
     <div>
-      <a class="af-forum-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
-      <div class="af-forum-desc">in <a href="/forum/forum/{{ t.forum_slug }}/">{{ t.forum_name }}</a> &middot; by {{ t.author_name }}</div>
+      <a class="forum-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
+      <div class="forum-description">in <a href="/forum/forum/{{ t.forum_slug }}/">{{ t.forum_name }}</a> &middot; by {{ t.author_name }}</div>
     </div>
     <div></div>
     <div style="text-align:right">

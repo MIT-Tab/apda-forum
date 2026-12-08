@@ -27,6 +27,7 @@ pub struct ForumRow {
     pub sort: i64,
     pub status: String,
     pub icon: String,
+    pub icon_key: String,
     pub topic_count: i64,
     pub post_count: i64,
     pub last_post_id: Option<i64>,
@@ -38,7 +39,34 @@ pub struct ForumRow {
     pub last_author_id: i64,
     pub last_author_name: String,
     pub last_author_slug: String,
+    pub last_author_color: String,
     pub subforums: Vec<SubforumLink>,
+}
+
+pub fn normalize_forum_icon(raw_icon: &str, status: &str) -> String {
+    if status == "closed" {
+        return "lock".to_owned();
+    }
+    let lower = raw_icon.to_ascii_lowercase();
+    if lower.contains("bullhorn") {
+        "bullhorn".to_owned()
+    } else if lower.contains("university") || lower.contains("landmark") {
+        "university".to_owned()
+    } else if lower.contains("gavel") {
+        "gavel".to_owned()
+    } else if lower.contains("hand") {
+        "hand".to_owned()
+    } else if lower.contains("users") {
+        "users".to_owned()
+    } else if lower.contains("gamepad") {
+        "gamepad".to_owned()
+    } else if lower.contains("book") {
+        "book".to_owned()
+    } else if lower.contains("lock") {
+        "lock".to_owned()
+    } else {
+        "comments".to_owned()
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -114,6 +142,11 @@ pub async fn load_overview(
     let mut raw_forums: Vec<ForumRow> = Vec::with_capacity(forum_rows.len());
     for r in forum_rows {
         let id: i64 = r.try_get("id")?;
+        let status: String = r
+            .try_get::<String, _>("forum_status")
+            .unwrap_or_else(|_| "normal".to_owned());
+        let icon: String = r.try_get("icon").unwrap_or_default();
+        let icon_key = normalize_forum_icon(&icon, &status);
         forum_ids.push(id);
         raw_forums.push(ForumRow {
             id,
@@ -123,10 +156,9 @@ pub async fn load_overview(
             parent_id: r.try_get("parent_id")?,
             parent_forum: r.try_get("parent_forum")?,
             sort: r.try_get("sort").unwrap_or(0),
-            status: r
-                .try_get::<String, _>("forum_status")
-                .unwrap_or_else(|_| "normal".to_owned()),
-            icon: r.try_get("icon").unwrap_or_default(),
+            status,
+            icon,
+            icon_key,
             topic_count: 0,
             post_count: 0,
             last_post_id: None,
@@ -138,6 +170,7 @@ pub async fn load_overview(
             last_author_id: 0,
             last_author_name: String::new(),
             last_author_slug: String::new(),
+            last_author_color: String::new(),
             subforums: Vec::new(),
         });
     }
@@ -195,16 +228,23 @@ pub async fn load_overview(
             author_id: i64,
             author_name: String,
             author_slug: String,
+            author_ug_id: Option<i64>,
         }
         let mut last_post_meta: HashMap<i64, LastPostMeta> = HashMap::new();
         if !last_ids.is_empty() {
             let lph = vec!["?"; last_ids.len()].join(",");
             let date_expr = db.date_text("p.date");
+            let tr_tbl = db.table("term_relationships");
+            let tt_tbl = db.table("term_taxonomy");
             let lp_sql = format!(
                 "SELECT p.id, p.parent_id AS topic_id, {date_expr} AS post_date, p.author_id, \
                         t.name AS topic_name, t.slug AS topic_slug, \
                         COALESCE(u.display_name, u.user_login, 'Deleted User') AS author_name, \
-                        COALESCE(u.user_nicename, '') AS author_slug \
+                        COALESCE(u.user_nicename, '') AS author_slug, \
+                        (SELECT tt.term_id FROM {tr_tbl} tr \
+                         INNER JOIN {tt_tbl} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id \
+                         WHERE tr.object_id = p.author_id AND tt.taxonomy = 'asgarosforum-usergroup' \
+                         ORDER BY tt.term_id ASC LIMIT 1) AS author_ug_id \
                  FROM {p_tbl} p \
                  INNER JOIN {t_tbl} t ON t.id = p.parent_id \
                  LEFT JOIN {u_tbl} u ON u.ID = p.author_id \
@@ -226,6 +266,7 @@ pub async fn load_overview(
                         author_id: r.try_get("author_id").unwrap_or(0),
                         author_name: r.try_get("author_name").unwrap_or_default(),
                         author_slug: r.try_get("author_slug").unwrap_or_default(),
+                        author_ug_id: r.try_get::<Option<i64>, _>("author_ug_id").ok().flatten(),
                     },
                 );
             }
@@ -250,6 +291,12 @@ pub async fn load_overview(
                 } else {
                     lp.author_slug.clone()
                 };
+                if let Some(ug_id) = lp.author_ug_id
+                    && let Some(ug) = snapshot.usergroups.get(&ug_id)
+                    && ug.visibility != "hidden"
+                {
+                    f.last_author_color = ug.color.clone();
+                }
             }
         }
     }
@@ -444,6 +491,11 @@ pub async fn find_forum_by_slug_or_id(
     let Some(r) = row else {
         return Ok(None);
     };
+    let status: String = r
+        .try_get::<String, _>("forum_status")
+        .unwrap_or_else(|_| "normal".to_owned());
+    let icon: String = r.try_get("icon").unwrap_or_default();
+    let icon_key = normalize_forum_icon(&icon, &status);
     Ok(Some(ForumRow {
         id: r.try_get("id")?,
         name: r.try_get("name").unwrap_or_default(),
@@ -452,10 +504,9 @@ pub async fn find_forum_by_slug_or_id(
         parent_id: r.try_get("parent_id")?,
         parent_forum: r.try_get("parent_forum")?,
         sort: r.try_get("sort").unwrap_or(0),
-        status: r
-            .try_get::<String, _>("forum_status")
-            .unwrap_or_else(|_| "normal".to_owned()),
-        icon: r.try_get("icon").unwrap_or_default(),
+        status,
+        icon,
+        icon_key,
         topic_count: 0,
         post_count: 0,
         last_post_id: None,
@@ -467,6 +518,7 @@ pub async fn find_forum_by_slug_or_id(
         last_author_id: 0,
         last_author_name: String::new(),
         last_author_slug: String::new(),
+        last_author_color: String::new(),
         subforums: Vec::new(),
     }))
 }
@@ -528,6 +580,11 @@ pub async fn load_forum_view(
                 .bind(sf_id)
                 .fetch_one(&db.pool)
                 .await?;
+        let sf_status: String = r
+            .try_get::<String, _>("forum_status")
+            .unwrap_or_else(|_| "normal".to_owned());
+        let sf_icon: String = r.try_get("icon").unwrap_or_default();
+        let sf_icon_key = normalize_forum_icon(&sf_icon, &sf_status);
         subforums.push(ForumRow {
             id: sf_id,
             name: r.try_get("name").unwrap_or_default(),
@@ -536,10 +593,9 @@ pub async fn load_forum_view(
             parent_id: r.try_get("parent_id")?,
             parent_forum: r.try_get("parent_forum")?,
             sort: r.try_get("sort").unwrap_or(0),
-            status: r
-                .try_get::<String, _>("forum_status")
-                .unwrap_or_else(|_| "normal".to_owned()),
-            icon: r.try_get("icon").unwrap_or_default(),
+            status: sf_status,
+            icon: sf_icon,
+            icon_key: sf_icon_key,
             topic_count: sf_tc,
             post_count: sf_pc,
             last_post_id: None,
@@ -551,6 +607,7 @@ pub async fn load_forum_view(
             last_author_id: 0,
             last_author_name: String::new(),
             last_author_slug: String::new(),
+            last_author_color: String::new(),
             subforums: Vec::new(),
         });
     }
@@ -1669,7 +1726,208 @@ pub async fn run_search(
         binds.push(Bind::Str(filters.search_author.trim().to_owned()));
     }
 
-    // Date range
+    // Keywords: on MySQL use FULLTEXT indexes (`MATCH ... AGAINST ... IN BOOLEAN MODE`) for
+    // >= 3-char alphanumeric words. Default search looks for threads (topic titles) first and
+    // only pivots to full post-body search when `search_in == "posts"`.
+    let kw_words: Vec<&str> = filters
+        .keywords
+        .split_whitespace()
+        .filter(|w| !w.is_empty())
+        .take(8)
+        .collect();
+    let search_posts = filters.search_in == "posts";
+    let ft_words: Vec<&str> = if db.is_mysql {
+        kw_words
+            .iter()
+            .copied()
+            .filter(|w| w.len() >= 3 && w.chars().all(|c| c.is_ascii_alphanumeric()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let use_fulltext = db.is_mysql && !ft_words.is_empty() && ft_words.len() == kw_words.len();
+
+    let per_page = snapshot.options.topics_per_page.max(1);
+    let date_expr = db.date_text("p.date");
+
+    if !search_posts {
+        // Thread-first default: query `forum_topics` directly (fast FULLTEXT on `t.name`),
+        // then batch-fetch opening post excerpts/dates for only the <= 20 topics on this page.
+        let from_s = filters.search_from.trim();
+        let to_s = filters.search_to.trim();
+        if !from_s.is_empty() && !to_s.is_empty() {
+            where_parts.push(format!(
+                "EXISTS (SELECT 1 FROM {p_tbl} p WHERE p.parent_id = t.id AND p.date >= ? AND p.date <= ?)"
+            ));
+            binds.push(Bind::Str(format!("{from_s} 00:00:00")));
+            binds.push(Bind::Str(format!("{to_s} 23:59:59")));
+        } else if !from_s.is_empty() {
+            where_parts.push(format!(
+                "EXISTS (SELECT 1 FROM {p_tbl} p WHERE p.parent_id = t.id AND p.date >= ?)"
+            ));
+            binds.push(Bind::Str(format!("{from_s} 00:00:00")));
+        } else if !to_s.is_empty() {
+            where_parts.push(format!(
+                "EXISTS (SELECT 1 FROM {p_tbl} p WHERE p.parent_id = t.id AND p.date <= ?)"
+            ));
+            binds.push(Bind::Str(format!("{to_s} 23:59:59")));
+        }
+
+        if use_fulltext {
+            let boolean_query = ft_words
+                .iter()
+                .map(|w| format!("+{w}*"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            where_parts.push("MATCH(t.name) AGAINST (? IN BOOLEAN MODE)".to_owned());
+            binds.push(Bind::Str(boolean_query));
+        } else {
+            for w in kw_words {
+                let like = format!("%{}%", escape_like(w));
+                where_parts.push("t.name LIKE ?".to_owned());
+                binds.push(Bind::Str(like));
+            }
+        }
+
+        for w in filters
+            .search_exclude
+            .split_whitespace()
+            .filter(|w| !w.is_empty())
+            .take(8)
+        {
+            let like = format!("%{}%", escape_like(w));
+            where_parts.push("t.name NOT LIKE ?".to_owned());
+            binds.push(Bind::Str(like));
+        }
+
+        let where_sql = where_parts.join(" AND ");
+        let count_sql = format!(
+            "SELECT COUNT(*) FROM {t_tbl} t \
+             INNER JOIN {f_tbl} f ON f.id = t.parent_id \
+             LEFT JOIN {u_tbl} u ON u.ID = t.author_id \
+             WHERE {where_sql}"
+        );
+        let mut cq = crate::db::raw_scalar::<i64>(count_sql);
+        for b in &binds {
+            cq = match b {
+                Bind::Int(v) => cq.bind(*v),
+                Bind::Str(s) => cq.bind(s),
+            };
+        }
+        let total = cq.fetch_one(&db.pool).await?;
+
+        let total_pages = ((total + per_page - 1) / per_page).max(1);
+        let page = page.clamp(1, total_pages);
+        let offset = (page - 1) * per_page;
+
+        let order_sql = if filters.search_sort == "oldest" {
+            "t.id ASC"
+        } else {
+            "t.id DESC"
+        };
+        let query_sql = format!(
+            "SELECT t.id AS topic_id, t.name AS topic_name, t.slug AS topic_slug, t.author_id, \
+                    f.name AS forum_name, f.slug AS forum_slug, \
+                    COALESCE(u.display_name, u.user_login, 'Deleted User') AS author_name, \
+                    COALESCE(u.user_nicename, '') AS author_slug \
+             FROM {t_tbl} t \
+             INNER JOIN {f_tbl} f ON f.id = t.parent_id \
+             LEFT JOIN {u_tbl} u ON u.ID = t.author_id \
+             WHERE {where_sql} \
+             ORDER BY {order_sql} LIMIT ? OFFSET ?"
+        );
+        let mut q = crate::db::raw_query(query_sql);
+        for b in &binds {
+            q = match b {
+                Bind::Int(v) => q.bind(*v),
+                Bind::Str(s) => q.bind(s),
+            };
+        }
+        let rows = q.bind(per_page).bind(offset).fetch_all(&db.pool).await?;
+
+        let topic_ids: Vec<i64> = rows
+            .iter()
+            .filter_map(|r| r.try_get::<i64, _>("topic_id").ok())
+            .collect();
+        let mut first_post_by_topic: HashMap<i64, (i64, String, String)> = HashMap::new();
+        if !topic_ids.is_empty() {
+            let t_ph = vec!["?"; topic_ids.len()].join(",");
+            let mut min_q = crate::db::raw_query(format!(
+                "SELECT parent_id, MIN(id) AS first_post_id FROM {p_tbl} WHERE parent_id IN ({t_ph}) GROUP BY parent_id"
+            ));
+            for tid in &topic_ids {
+                min_q = min_q.bind(*tid);
+            }
+            let min_rows = min_q.fetch_all(&db.pool).await?;
+            let first_ids: Vec<i64> = min_rows
+                .iter()
+                .filter_map(|r| r.try_get::<i64, _>("first_post_id").ok())
+                .collect();
+            if !first_ids.is_empty() {
+                let p_ph = vec!["?"; first_ids.len()].join(",");
+                let mut pq = crate::db::raw_query(format!(
+                    "SELECT p.id AS post_id, p.parent_id AS topic_id, p.text, {date_expr} AS post_date \
+                     FROM {p_tbl} p WHERE p.id IN ({p_ph})"
+                ));
+                for pid in &first_ids {
+                    pq = pq.bind(*pid);
+                }
+                for pr in pq.fetch_all(&db.pool).await? {
+                    let tid: i64 = pr.try_get("topic_id").unwrap_or(0);
+                    let pid: i64 = pr.try_get("post_id").unwrap_or(0);
+                    let txt: String = pr
+                        .try_get::<Option<String>, _>("text")
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    let pdate: String = pr.try_get("post_date").unwrap_or_default();
+                    first_post_by_topic.insert(tid, (pid, txt, pdate));
+                }
+            }
+        }
+
+        let mut results = Vec::with_capacity(rows.len());
+        for r in rows {
+            let tid: i64 = r.try_get("topic_id")?;
+            let aid: i64 = r.try_get("author_id").unwrap_or(0);
+            let aslug: String = r.try_get("author_slug").unwrap_or_default();
+            let (post_id, raw_text, pdate) = first_post_by_topic.remove(&tid).unwrap_or_default();
+            results.push(SearchResultItem {
+                post_id,
+                topic_id: tid,
+                topic_name: r.try_get("topic_name").unwrap_or_default(),
+                topic_slug: r.try_get("topic_slug").unwrap_or_default(),
+                forum_name: r.try_get("forum_name").unwrap_or_default(),
+                forum_slug: r.try_get("forum_slug").unwrap_or_default(),
+                author_name: r.try_get("author_name").unwrap_or_default(),
+                author_slug: if aslug.is_empty() {
+                    aid.to_string()
+                } else {
+                    aslug
+                },
+                excerpt: content::plain_excerpt(&raw_text, 220),
+                date_rel: if pdate.is_empty() {
+                    String::new()
+                } else {
+                    content::format_relative_time(&pdate)
+                },
+            });
+        }
+
+        return Ok(SearchData {
+            filters,
+            categories: cats,
+            forums,
+            results,
+            total,
+            page,
+            total_pages,
+            searched: true,
+            error: None,
+        });
+    }
+
+    // Post-body search (`search_in == "posts"`)
     if !filters.search_from.trim().is_empty() {
         where_parts.push("p.date >= ?".to_owned());
         binds.push(Bind::Str(format!(
@@ -1682,60 +1940,31 @@ pub async fn run_search(
         binds.push(Bind::Str(format!("{} 23:59:59", filters.search_to.trim())));
     }
 
-    // Keywords: on MySQL use FULLTEXT indexes (`MATCH ... AGAINST ... IN BOOLEAN MODE`) for
-    // >= 3-char alphanumeric words (100x faster than scanning 45k LONGTEXT blobs with LIKE).
-    let kw_words: Vec<&str> = filters
-        .keywords
-        .split_whitespace()
-        .filter(|w| !w.is_empty())
-        .take(8)
-        .collect();
-    let titles_only = filters.search_in == "titles";
-    let ft_words: Vec<&str> = if db.is_mysql {
-        kw_words
-            .iter()
-            .copied()
-            .filter(|w| w.len() >= 3 && w.chars().all(|c| c.is_ascii_alphanumeric()))
-            .collect()
-    } else {
-        Vec::new()
-    };
     let mut ft_join_sql = String::new();
     let mut ft_binds: Vec<Bind> = Vec::new();
-    let use_fulltext = db.is_mysql && !ft_words.is_empty() && ft_words.len() == kw_words.len();
     if use_fulltext {
         let boolean_query = ft_words
             .iter()
             .map(|w| format!("+{w}*"))
             .collect::<Vec<_>>()
             .join(" ");
-        if titles_only {
-            where_parts.push("MATCH(t.name) AGAINST (? IN BOOLEAN MODE)".to_owned());
-            binds.push(Bind::Str(boolean_query));
-        } else {
-            // Drive MySQL from BOTH FULLTEXT indexes via a UNION derived table (avoids cross-table OR full scan).
-            ft_join_sql = format!(
-                "INNER JOIN (\
-                    SELECT id FROM {p_tbl} WHERE MATCH(text) AGAINST (? IN BOOLEAN MODE) \
-                    UNION \
-                    SELECT p2.id FROM {p_tbl} p2 INNER JOIN {t_tbl} t2 ON t2.id = p2.parent_id \
-                    WHERE MATCH(t2.name) AGAINST (? IN BOOLEAN MODE)\
-                 ) ft ON ft.id = p.id "
-            );
-            ft_binds.push(Bind::Str(boolean_query.clone()));
-            ft_binds.push(Bind::Str(boolean_query));
-        }
+        // Drive MySQL from BOTH FULLTEXT indexes via a UNION derived table (avoids cross-table OR full scan).
+        ft_join_sql = format!(
+            "INNER JOIN (\
+                SELECT id FROM {p_tbl} WHERE MATCH(text) AGAINST (? IN BOOLEAN MODE) \
+                UNION \
+                SELECT p2.id FROM {p_tbl} p2 INNER JOIN {t_tbl} t2 ON t2.id = p2.parent_id \
+                WHERE MATCH(t2.name) AGAINST (? IN BOOLEAN MODE)\
+             ) ft ON ft.id = p.id "
+        );
+        ft_binds.push(Bind::Str(boolean_query.clone()));
+        ft_binds.push(Bind::Str(boolean_query));
     } else {
         for w in kw_words {
             let like = format!("%{}%", escape_like(w));
-            if titles_only {
-                where_parts.push("t.name LIKE ?".to_owned());
-                binds.push(Bind::Str(like));
-            } else {
-                where_parts.push("(t.name LIKE ? OR p.text LIKE ?)".to_owned());
-                binds.push(Bind::Str(like.clone()));
-                binds.push(Bind::Str(like));
-            }
+            where_parts.push("(t.name LIKE ? OR p.text LIKE ?)".to_owned());
+            binds.push(Bind::Str(like.clone()));
+            binds.push(Bind::Str(like));
         }
     }
 
@@ -1772,7 +2001,6 @@ pub async fn run_search(
     }
     let total = cq.fetch_one(&db.pool).await?;
 
-    let per_page = snapshot.options.topics_per_page.max(1);
     let total_pages = ((total + per_page - 1) / per_page).max(1);
     let page = page.clamp(1, total_pages);
     let offset = (page - 1) * per_page;
@@ -1782,7 +2010,6 @@ pub async fn run_search(
     } else {
         "p.id DESC"
     };
-    let date_expr = db.date_text("p.date");
     let query_sql = format!(
         "SELECT p.id AS post_id, p.text, {date_expr} AS post_date, p.author_id, \
                 t.id AS topic_id, t.name AS topic_name, t.slug AS topic_slug, \

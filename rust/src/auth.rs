@@ -365,6 +365,20 @@ pub fn compute_wp_auth_hmac(
     hex::encode(hmac::sign(&signing_key, msg.as_bytes()).as_ref())
 }
 
+/// Matches WordPress 6.8+ `wp_generate_auth_cookie()` / `wp_validate_auth_cookie()` `$pass_frag`:
+/// - `$P$` (phpass) and `$2y$` (vanilla bcrypt): `substr($user_pass, 8, 4)`
+/// - Everything else (including WordPress 6.8 `$wp$2y$...`): `substr($user_pass, -4)`
+pub fn wp_pass_frag(user_pass: &str) -> &str {
+    if user_pass.starts_with("$P$") || user_pass.starts_with("$2y$") {
+        let start = 8.min(user_pass.len());
+        let end = 12.min(user_pass.len());
+        user_pass.get(start..end).unwrap_or("")
+    } else {
+        let start = user_pass.len().saturating_sub(4);
+        user_pass.get(start..).unwrap_or("")
+    }
+}
+
 async fn verify_wp_logged_in_cookie(
     db: &Db,
     parts: &WpCookieParts<'_>,
@@ -382,13 +396,7 @@ async fn verify_wp_logged_in_cookie(
     };
     let uid: i64 = row.try_get("ID")?;
     let user_pass: String = row.try_get("user_pass").unwrap_or_default();
-    let pass_frag = if user_pass.len() >= 12 {
-        &user_pass[8..12]
-    } else if user_pass.len() > 8 {
-        &user_pass[8..]
-    } else {
-        ""
-    };
+    let pass_frag = wp_pass_frag(&user_pass);
 
     let expected = compute_wp_auth_hmac(
         parts.username,
@@ -574,5 +582,10 @@ mod tests {
         assert_eq!(h1.len(), 64);
         assert_eq!(h1, h2);
         assert_ne!(h1, h3);
+
+        // WordPress 6.8+ pass_frag rules: $P$/$2y$ -> [8..12], $wp$2y$ -> last 4 chars
+        assert_eq!(wp_pass_frag("$P$B1234567890abcdef"), "5678");
+        assert_eq!(wp_pass_frag("$2y$10$abcdefghijkl"), "bcde");
+        assert_eq!(wp_pass_frag("$wp$2y$10$abcdefghijklmnopqrstuvWXYZ"), "WXYZ");
     }
 }
