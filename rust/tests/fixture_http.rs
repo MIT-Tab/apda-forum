@@ -744,17 +744,8 @@ async fn admin_permission_buttons_render_and_grant_member_roles_and_group() {
     let (mut state, _tmp) = setup_fixture().await;
     state.wp_root = None;
 
-    // Register apda-members usergroup, wp_user_roles, and a post by non-admin user 2 in topic 10.
-    raw_query(
-        "INSERT INTO wp_terms (term_id, name, slug) VALUES (55, 'APDA Members', 'apda-members')",
-    )
-    .execute(&state.db.pool)
-    .await
-    .unwrap();
-    raw_query("INSERT INTO wp_term_taxonomy (term_taxonomy_id, term_id, taxonomy, count) VALUES (55, 55, 'asgarosforum-usergroup', 0)")
-        .execute(&state.db.pool)
-        .await
-        .unwrap();
+    // Register wp_user_roles and a post by non-admin user 2 in topic 10.
+    // (setup_fixture already seeds the `apda-members` usergroup as term_id=7, term_taxonomy_id=107.)
     raw_query("INSERT INTO wp_options (option_name, option_value) VALUES ('wp_user_roles', ?)")
         .bind(r#"a:3:{s:13:"administrator";a:0:{}s:10:"subscriber";a:0:{}s:19:"private_side_viewer";a:0:{}}"#)
         .execute(&state.db.pool)
@@ -851,7 +842,7 @@ async fn admin_permission_buttons_render_and_grant_member_roles_and_group() {
     assert!(caps.contains("\"private_side_viewer\""));
 
     let grp_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM wp_term_relationships WHERE object_id = 2 AND term_taxonomy_id = 55",
+        "SELECT COUNT(*) FROM wp_term_relationships WHERE object_id = 2 AND term_taxonomy_id = 107",
     )
     .fetch_one(&state.db.pool)
     .await

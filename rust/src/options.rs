@@ -187,7 +187,8 @@ impl SiteSnapshot {
     pub fn apda_members_group(&self) -> Option<&UsergroupMeta> {
         self.usergroups
             .values()
-            .find(|ug| ug.slug == "apda-members")
+            .filter(|ug| ug.slug == "apda-members")
+            .min_by_key(|ug| ug.id)
     }
 
     pub fn login_base_url(&self) -> String {
