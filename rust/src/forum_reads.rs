@@ -1726,7 +1726,208 @@ pub async fn run_search(
         binds.push(Bind::Str(filters.search_author.trim().to_owned()));
     }
 
-    // Date range
+    // Keywords: on MySQL use FULLTEXT indexes (`MATCH ... AGAINST ... IN BOOLEAN MODE`) for
+    // >= 3-char alphanumeric words. Default search looks for threads (topic titles) first and
+    // only pivots to full post-body search when `search_in == "posts"`.
+    let kw_words: Vec<&str> = filters
+        .keywords
+        .split_whitespace()
+        .filter(|w| !w.is_empty())
+        .take(8)
+        .collect();
+    let search_posts = filters.search_in == "posts";
+    let ft_words: Vec<&str> = if db.is_mysql {
+        kw_words
+            .iter()
+            .copied()
+            .filter(|w| w.len() >= 3 && w.chars().all(|c| c.is_ascii_alphanumeric()))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let use_fulltext = db.is_mysql && !ft_words.is_empty() && ft_words.len() == kw_words.len();
+
+    let per_page = snapshot.options.topics_per_page.max(1);
+    let date_expr = db.date_text("p.date");
+
+    if !search_posts {
+        // Thread-first default: query `forum_topics` directly (fast FULLTEXT on `t.name`),
+        // then batch-fetch opening post excerpts/dates for only the <= 20 topics on this page.
+        let from_s = filters.search_from.trim();
+        let to_s = filters.search_to.trim();
+        if !from_s.is_empty() && !to_s.is_empty() {
+            where_parts.push(format!(
+                "EXISTS (SELECT 1 FROM {p_tbl} p WHERE p.parent_id = t.id AND p.date >= ? AND p.date <= ?)"
+            ));
+            binds.push(Bind::Str(format!("{from_s} 00:00:00")));
+            binds.push(Bind::Str(format!("{to_s} 23:59:59")));
+        } else if !from_s.is_empty() {
+            where_parts.push(format!(
+                "EXISTS (SELECT 1 FROM {p_tbl} p WHERE p.parent_id = t.id AND p.date >= ?)"
+            ));
+            binds.push(Bind::Str(format!("{from_s} 00:00:00")));
+        } else if !to_s.is_empty() {
+            where_parts.push(format!(
+                "EXISTS (SELECT 1 FROM {p_tbl} p WHERE p.parent_id = t.id AND p.date <= ?)"
+            ));
+            binds.push(Bind::Str(format!("{to_s} 23:59:59")));
+        }
+
+        if use_fulltext {
+            let boolean_query = ft_words
+                .iter()
+                .map(|w| format!("+{w}*"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            where_parts.push("MATCH(t.name) AGAINST (? IN BOOLEAN MODE)".to_owned());
+            binds.push(Bind::Str(boolean_query));
+        } else {
+            for w in kw_words {
+                let like = format!("%{}%", escape_like(w));
+                where_parts.push("t.name LIKE ?".to_owned());
+                binds.push(Bind::Str(like));
+            }
+        }
+
+        for w in filters
+            .search_exclude
+            .split_whitespace()
+            .filter(|w| !w.is_empty())
+            .take(8)
+        {
+            let like = format!("%{}%", escape_like(w));
+            where_parts.push("t.name NOT LIKE ?".to_owned());
+            binds.push(Bind::Str(like));
+        }
+
+        let where_sql = where_parts.join(" AND ");
+        let count_sql = format!(
+            "SELECT COUNT(*) FROM {t_tbl} t \
+             INNER JOIN {f_tbl} f ON f.id = t.parent_id \
+             LEFT JOIN {u_tbl} u ON u.ID = t.author_id \
+             WHERE {where_sql}"
+        );
+        let mut cq = crate::db::raw_scalar::<i64>(count_sql);
+        for b in &binds {
+            cq = match b {
+                Bind::Int(v) => cq.bind(*v),
+                Bind::Str(s) => cq.bind(s),
+            };
+        }
+        let total = cq.fetch_one(&db.pool).await?;
+
+        let total_pages = ((total + per_page - 1) / per_page).max(1);
+        let page = page.clamp(1, total_pages);
+        let offset = (page - 1) * per_page;
+
+        let order_sql = if filters.search_sort == "oldest" {
+            "t.id ASC"
+        } else {
+            "t.id DESC"
+        };
+        let query_sql = format!(
+            "SELECT t.id AS topic_id, t.name AS topic_name, t.slug AS topic_slug, t.author_id, \
+                    f.name AS forum_name, f.slug AS forum_slug, \
+                    COALESCE(u.display_name, u.user_login, 'Deleted User') AS author_name, \
+                    COALESCE(u.user_nicename, '') AS author_slug \
+             FROM {t_tbl} t \
+             INNER JOIN {f_tbl} f ON f.id = t.parent_id \
+             LEFT JOIN {u_tbl} u ON u.ID = t.author_id \
+             WHERE {where_sql} \
+             ORDER BY {order_sql} LIMIT ? OFFSET ?"
+        );
+        let mut q = crate::db::raw_query(query_sql);
+        for b in &binds {
+            q = match b {
+                Bind::Int(v) => q.bind(*v),
+                Bind::Str(s) => q.bind(s),
+            };
+        }
+        let rows = q.bind(per_page).bind(offset).fetch_all(&db.pool).await?;
+
+        let topic_ids: Vec<i64> = rows
+            .iter()
+            .filter_map(|r| r.try_get::<i64, _>("topic_id").ok())
+            .collect();
+        let mut first_post_by_topic: HashMap<i64, (i64, String, String)> = HashMap::new();
+        if !topic_ids.is_empty() {
+            let t_ph = vec!["?"; topic_ids.len()].join(",");
+            let mut min_q = crate::db::raw_query(format!(
+                "SELECT parent_id, MIN(id) AS first_post_id FROM {p_tbl} WHERE parent_id IN ({t_ph}) GROUP BY parent_id"
+            ));
+            for tid in &topic_ids {
+                min_q = min_q.bind(*tid);
+            }
+            let min_rows = min_q.fetch_all(&db.pool).await?;
+            let first_ids: Vec<i64> = min_rows
+                .iter()
+                .filter_map(|r| r.try_get::<i64, _>("first_post_id").ok())
+                .collect();
+            if !first_ids.is_empty() {
+                let p_ph = vec!["?"; first_ids.len()].join(",");
+                let mut pq = crate::db::raw_query(format!(
+                    "SELECT p.id AS post_id, p.parent_id AS topic_id, p.text, {date_expr} AS post_date \
+                     FROM {p_tbl} p WHERE p.id IN ({p_ph})"
+                ));
+                for pid in &first_ids {
+                    pq = pq.bind(*pid);
+                }
+                for pr in pq.fetch_all(&db.pool).await? {
+                    let tid: i64 = pr.try_get("topic_id").unwrap_or(0);
+                    let pid: i64 = pr.try_get("post_id").unwrap_or(0);
+                    let txt: String = pr
+                        .try_get::<Option<String>, _>("text")
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    let pdate: String = pr.try_get("post_date").unwrap_or_default();
+                    first_post_by_topic.insert(tid, (pid, txt, pdate));
+                }
+            }
+        }
+
+        let mut results = Vec::with_capacity(rows.len());
+        for r in rows {
+            let tid: i64 = r.try_get("topic_id")?;
+            let aid: i64 = r.try_get("author_id").unwrap_or(0);
+            let aslug: String = r.try_get("author_slug").unwrap_or_default();
+            let (post_id, raw_text, pdate) = first_post_by_topic.remove(&tid).unwrap_or_default();
+            results.push(SearchResultItem {
+                post_id,
+                topic_id: tid,
+                topic_name: r.try_get("topic_name").unwrap_or_default(),
+                topic_slug: r.try_get("topic_slug").unwrap_or_default(),
+                forum_name: r.try_get("forum_name").unwrap_or_default(),
+                forum_slug: r.try_get("forum_slug").unwrap_or_default(),
+                author_name: r.try_get("author_name").unwrap_or_default(),
+                author_slug: if aslug.is_empty() {
+                    aid.to_string()
+                } else {
+                    aslug
+                },
+                excerpt: content::plain_excerpt(&raw_text, 220),
+                date_rel: if pdate.is_empty() {
+                    String::new()
+                } else {
+                    content::format_relative_time(&pdate)
+                },
+            });
+        }
+
+        return Ok(SearchData {
+            filters,
+            categories: cats,
+            forums,
+            results,
+            total,
+            page,
+            total_pages,
+            searched: true,
+            error: None,
+        });
+    }
+
+    // Post-body search (`search_in == "posts"`)
     if !filters.search_from.trim().is_empty() {
         where_parts.push("p.date >= ?".to_owned());
         binds.push(Bind::Str(format!(
@@ -1739,60 +1940,31 @@ pub async fn run_search(
         binds.push(Bind::Str(format!("{} 23:59:59", filters.search_to.trim())));
     }
 
-    // Keywords: on MySQL use FULLTEXT indexes (`MATCH ... AGAINST ... IN BOOLEAN MODE`) for
-    // >= 3-char alphanumeric words (100x faster than scanning 45k LONGTEXT blobs with LIKE).
-    let kw_words: Vec<&str> = filters
-        .keywords
-        .split_whitespace()
-        .filter(|w| !w.is_empty())
-        .take(8)
-        .collect();
-    let titles_only = filters.search_in == "titles";
-    let ft_words: Vec<&str> = if db.is_mysql {
-        kw_words
-            .iter()
-            .copied()
-            .filter(|w| w.len() >= 3 && w.chars().all(|c| c.is_ascii_alphanumeric()))
-            .collect()
-    } else {
-        Vec::new()
-    };
     let mut ft_join_sql = String::new();
     let mut ft_binds: Vec<Bind> = Vec::new();
-    let use_fulltext = db.is_mysql && !ft_words.is_empty() && ft_words.len() == kw_words.len();
     if use_fulltext {
         let boolean_query = ft_words
             .iter()
             .map(|w| format!("+{w}*"))
             .collect::<Vec<_>>()
             .join(" ");
-        if titles_only {
-            where_parts.push("MATCH(t.name) AGAINST (? IN BOOLEAN MODE)".to_owned());
-            binds.push(Bind::Str(boolean_query));
-        } else {
-            // Drive MySQL from BOTH FULLTEXT indexes via a UNION derived table (avoids cross-table OR full scan).
-            ft_join_sql = format!(
-                "INNER JOIN (\
-                    SELECT id FROM {p_tbl} WHERE MATCH(text) AGAINST (? IN BOOLEAN MODE) \
-                    UNION \
-                    SELECT p2.id FROM {p_tbl} p2 INNER JOIN {t_tbl} t2 ON t2.id = p2.parent_id \
-                    WHERE MATCH(t2.name) AGAINST (? IN BOOLEAN MODE)\
-                 ) ft ON ft.id = p.id "
-            );
-            ft_binds.push(Bind::Str(boolean_query.clone()));
-            ft_binds.push(Bind::Str(boolean_query));
-        }
+        // Drive MySQL from BOTH FULLTEXT indexes via a UNION derived table (avoids cross-table OR full scan).
+        ft_join_sql = format!(
+            "INNER JOIN (\
+                SELECT id FROM {p_tbl} WHERE MATCH(text) AGAINST (? IN BOOLEAN MODE) \
+                UNION \
+                SELECT p2.id FROM {p_tbl} p2 INNER JOIN {t_tbl} t2 ON t2.id = p2.parent_id \
+                WHERE MATCH(t2.name) AGAINST (? IN BOOLEAN MODE)\
+             ) ft ON ft.id = p.id "
+        );
+        ft_binds.push(Bind::Str(boolean_query.clone()));
+        ft_binds.push(Bind::Str(boolean_query));
     } else {
         for w in kw_words {
             let like = format!("%{}%", escape_like(w));
-            if titles_only {
-                where_parts.push("t.name LIKE ?".to_owned());
-                binds.push(Bind::Str(like));
-            } else {
-                where_parts.push("(t.name LIKE ? OR p.text LIKE ?)".to_owned());
-                binds.push(Bind::Str(like.clone()));
-                binds.push(Bind::Str(like));
-            }
+            where_parts.push("(t.name LIKE ? OR p.text LIKE ?)".to_owned());
+            binds.push(Bind::Str(like.clone()));
+            binds.push(Bind::Str(like));
         }
     }
 
@@ -1829,7 +2001,6 @@ pub async fn run_search(
     }
     let total = cq.fetch_one(&db.pool).await?;
 
-    let per_page = snapshot.options.topics_per_page.max(1);
     let total_pages = ((total + per_page - 1) / per_page).max(1);
     let page = page.clamp(1, total_pages);
     let offset = (page - 1) * per_page;
@@ -1839,7 +2010,6 @@ pub async fn run_search(
     } else {
         "p.id DESC"
     };
-    let date_expr = db.date_text("p.date");
     let query_sql = format!(
         "SELECT p.id AS post_id, p.text, {date_expr} AS post_date, p.author_id, \
                 t.id AS topic_id, t.name AS topic_name, t.slug AS topic_slug, \

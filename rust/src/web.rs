@@ -747,6 +747,10 @@ async fn search_view(
         String::new()
     };
 
+    let search_in = match q.search_in.as_deref() {
+        Some("posts") => "posts".to_owned(),
+        _ => String::new(),
+    };
     let filters = SearchFilters {
         keywords: q.keywords.unwrap_or_default().chars().take(200).collect(),
         search_exclude: q
@@ -764,26 +768,43 @@ async fn search_view(
             .collect(),
         search_from: q.search_from.unwrap_or_default(),
         search_to: q.search_to.unwrap_or_default(),
-        search_in: q.search_in.unwrap_or_default(),
+        search_in,
         search_sort: q.search_sort.unwrap_or_default(),
     };
-    let query_base = {
-        let mut qb = url::form_urlencoded::Serializer::new(String::new());
-        for (k, v) in [
-            ("keywords", &filters.keywords),
-            ("search_exclude", &filters.search_exclude),
-            ("search_scope", &filters.search_scope),
-            ("search_author", &filters.search_author),
-            ("search_from", &filters.search_from),
-            ("search_to", &filters.search_to),
-            ("search_in", &filters.search_in),
-            ("search_sort", &filters.search_sort),
-        ] {
-            if !v.is_empty() {
-                qb.append_pair(k, v);
+    let (query_base, posts_toggle_url, threads_toggle_url) = {
+        let build_qs = |override_in: Option<&str>| {
+            let mut qb = url::form_urlencoded::Serializer::new(String::new());
+            let in_val = override_in.unwrap_or(&filters.search_in);
+            for (k, v) in [
+                ("keywords", filters.keywords.as_str()),
+                ("search_exclude", filters.search_exclude.as_str()),
+                ("search_scope", filters.search_scope.as_str()),
+                ("search_author", filters.search_author.as_str()),
+                ("search_from", filters.search_from.as_str()),
+                ("search_to", filters.search_to.as_str()),
+                ("search_in", in_val),
+                ("search_sort", filters.search_sort.as_str()),
+            ] {
+                if !v.is_empty() {
+                    qb.append_pair(k, v);
+                }
             }
-        }
-        qb.finish()
+            qb.finish()
+        };
+        let qb = build_qs(None);
+        let posts_qs = build_qs(Some("posts"));
+        let threads_qs = build_qs(Some(""));
+        let posts_url = if posts_qs.is_empty() {
+            "/forum/search/?search_in=posts".to_owned()
+        } else {
+            format!("/forum/search/?{posts_qs}")
+        };
+        let threads_url = if threads_qs.is_empty() {
+            "/forum/search/".to_owned()
+        } else {
+            format!("/forum/search/?{threads_qs}")
+        };
+        (qb, posts_url, threads_url)
     };
 
     let accessible = permissions::accessible_category_ids(&snapshot, user.as_ref());
@@ -819,6 +840,8 @@ async fn search_view(
             ],
             data => data,
             query_base => query_base,
+            posts_toggle_url => posts_toggle_url,
+            threads_toggle_url => threads_toggle_url,
         },
     )
 }
