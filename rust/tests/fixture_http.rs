@@ -656,6 +656,28 @@ async fn full_write_reactions_poll_upload_and_moderation_lifecycle() {
     .await;
     assert_eq!(st, StatusCode::SEE_OTHER);
 
+    for (path, expected_body) in [
+        (
+            "/forum/assets/apda-nav.css",
+            include_str!("../../scripts/deploy/apda-nav/apda-nav.css"),
+        ),
+        (
+            "/forum/assets/apda-nav.js",
+            include_str!("../../scripts/deploy/apda-nav/apda-nav.js"),
+        ),
+    ] {
+        let (st, hdrs, body) = send(&router, Request::get(path).body(Body::empty()).unwrap()).await;
+        assert_eq!(st, StatusCode::OK, "failed {path}");
+        assert!(
+            hdrs.get(header::CACHE_CONTROL)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("immutable")
+        );
+        assert_eq!(body, expected_body, "nav asset drift on {path}");
+    }
+
     let (st, hdrs, _) = send(
         &router,
         Request::get("/forum/assets/fonts/bvp-600.woff2")

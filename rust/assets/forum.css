@@ -34,25 +34,25 @@
 }
 
 html[data-darkmode="dark"]{
-  --apda-navy:#102235;
-  --apda-navy-2:#162c44;
-  --apda-forum-bar:#13273d;
-  --apda-cat-bg:#142b47;
+  --apda-navy:#172e49;
+  --apda-navy-2:#1c3654;
+  --apda-forum-bar:#172e49;
+  --apda-cat-bg:#172e49;
   --apda-blue:#4da3ff;
   --apda-blue-hover:#78b9ff;
   --apda-icon:#6cb4ff;
-  --apda-bg:#111722;
-  --apda-surface:#17202d;
-  --apda-surface-alt:#1f2b3b;
+  --apda-bg:#10151d;
+  --apda-surface:#19212c;
+  --apda-surface-alt:#202b38;
   --apda-sticky-bg:#1c2c3f;
   --apda-text:#e5ebf4;
-  --apda-muted:#9eb0c4;
-  --apda-border:#2c3a4c;
-  --apda-link:#6cb4ff;
+  --apda-muted:#aebccc;
+  --apda-border:#3c4a5b;
+  --apda-link:#8bc4ff;
   --apda-danger:#f87171;
   --apda-success:#4ade80;
   --apda-star:#fbbf24;
-  --apda-pill-bg:#1f2b3b;
+  --apda-pill-bg:#202b38;
   --apda-pill-active-bg:rgba(96,165,250,.22);
   --apda-pill-active-border:#60a5fa;
   --apda-shadow:0 6px 18px rgba(0,0,0,.32);
@@ -63,61 +63,7 @@ html,body{margin:0;padding:0;min-height:100%;font-family:'Be Vietnam Pro',system
 a{color:var(--apda-link);text-decoration:none}
 a:hover{text-decoration:underline}
 
-/* ===== Unified APDA Header (54px desktop / 52px mobile, identical to apda.online & results.apda.online) ===== */
-.apda-unified-nav{position:sticky;top:0;z-index:1040;display:flex;align-items:center;justify-content:space-between;gap:10px;height:54px;padding:0 16px;background:var(--apda-navy);border-bottom:1px solid rgba(255,255,255,.12);color:#fff}
-.apda-nav-left{display:flex;align-items:center;gap:8px;min-width:0;flex:0 0 auto}
-.apda-nav-toggler{display:none;width:34px;height:34px;padding:0;border-radius:8px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;align-items:center;justify-content:center;cursor:pointer}
-.apda-nav-toggler:hover{background:rgba(255,255,255,.18)}
-.apda-brand-home{display:inline-flex;align-items:center;gap:7px;color:#fff;font-size:15px;font-weight:700;line-height:1;text-decoration:none;white-space:nowrap}
-.apda-brand-home:hover{text-decoration:none;opacity:.92}
-.apda-nav-crest{width:24px;height:24px;border-radius:5px;background:#fff;padding:2px;object-fit:contain;display:block}
-.apda-pillar-bar{display:inline-flex;align-items:center;gap:2px;margin-left:2px}
-.apda-pillar-link{display:inline-flex;align-items:center;padding:6px 10px;border-radius:7px;font-size:13.5px;font-weight:600;line-height:1.15;color:rgba(255,255,255,.84);text-decoration:none;white-space:nowrap;transition:background-color .14s,color .14s}
-.apda-pillar-link:hover{color:#fff;background:rgba(255,255,255,.12);text-decoration:none}
-.apda-pillar-link.is-active{color:#fff;background:rgba(255,255,255,.2)}
-.apda-nav-sep{width:1px;height:18px;background:rgba(255,255,255,.24);margin:0 4px}
-.apda-desktop-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1 1 auto;min-width:0}
-.apda-nav-menu{display:flex;align-items:center;gap:2px;margin:0 auto 0 0;padding:0;list-style:none}
-.apda-nav-item{position:relative}
-.apda-nav-link{display:inline-flex;align-items:center;gap:4px;padding:7px 9px;border-radius:7px;font-size:13.5px;font-weight:600;line-height:1.2;color:rgba(255,255,255,.88);text-decoration:none;white-space:nowrap}
-.apda-nav-link:hover,.apda-nav-item:hover>.apda-nav-link{color:#fff;background:rgba(255,255,255,.14);text-decoration:none}
-.apda-dropdown-menu{display:none;position:absolute;top:calc(100% + 6px);left:0;min-width:210px;max-height:75vh;overflow-y:auto;background:var(--apda-surface);border:1px solid var(--apda-border);border-radius:10px;box-shadow:0 12px 28px rgba(9,34,59,.22);padding:6px;z-index:1060}
-.apda-nav-item:last-child .apda-dropdown-menu{left:auto;right:0}
-.apda-nav-item.has-dropdown:hover>.apda-dropdown-menu,.apda-nav-item.has-dropdown:focus-within>.apda-dropdown-menu{display:block}
-.apda-dropdown-item{display:block;padding:8px 12px;border-radius:6px;font-size:13.5px;font-weight:500;color:var(--apda-text);text-decoration:none;white-space:nowrap}
-.apda-dropdown-item.is-nested{padding-left:22px;font-size:13px;color:var(--apda-muted)}
-.apda-dropdown-item:hover{background:var(--apda-pill-bg);color:var(--apda-link);text-decoration:none}
-
-.apda-nav-right{display:flex;align-items:center;gap:8px;flex:0 0 auto}
-.apda-theme-btn{width:34px;height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.26);background:rgba(255,255,255,.1);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
-.apda-theme-btn:hover{background:rgba(255,255,255,.2)}
-.apda-user-menu{position:relative}
-.apda-user-pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:999px;border:1px solid rgba(255,255,255,.26);background:rgba(255,255,255,.1);color:#fff;font-size:13px;font-weight:600;cursor:pointer}
-.apda-user-avatar{width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.22);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
-.apda-user-dropdown{display:none;position:absolute;right:0;top:calc(100% + 6px);min-width:190px;background:var(--apda-surface);border:1px solid var(--apda-border);border-radius:10px;box-shadow:0 12px 28px rgba(0,0,0,.25);padding:6px;z-index:1060}
-.apda-user-menu.is-open .apda-user-dropdown{display:block}
-.apda-nav-btn{display:inline-flex;align-items:center;padding:6px 12px;border-radius:7px;background:rgba(255,255,255,.16);color:#fff;font-size:13px;font-weight:600;text-decoration:none}
-.apda-nav-btn:hover{background:rgba(255,255,255,.26);color:#fff;text-decoration:none}
-
-/* Mobile drawer */
-#apda-mobile-backdrop{display:none;position:fixed;inset:0;background:rgba(4,12,24,.56);z-index:1070}
-#apda-mobile-backdrop.is-open{display:block}
-#apda-mobile-drawer{position:fixed;top:0;left:0;bottom:0;width:290px;max-width:85vw;background:var(--apda-navy);color:#fff;z-index:1080;transform:translateX(-100%);transition:transform .2s ease;overflow-y:auto;display:flex;flex-direction:column}
-#apda-mobile-drawer.is-open{transform:translateX(0)}
-.apda-drawer-head{display:flex;align-items:center;justify-content:space-between;height:52px;padding:0 14px;border-bottom:1px solid rgba(255,255,255,.14)}
-.apda-drawer-close{width:34px;height:34px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;font-size:20px;cursor:pointer}
-.apda-drawer-body{padding:12px;display:flex;flex-direction:column;gap:4px}
-.apda-drawer-link{display:block;padding:9px 12px;border-radius:7px;color:rgba(255,255,255,.9);font-size:14px;font-weight:600;text-decoration:none}
-.apda-drawer-link:hover,.apda-drawer-link.is-active{background:rgba(255,255,255,.15);color:#fff;text-decoration:none}
-.apda-drawer-sub{padding-left:24px;font-weight:500;font-size:13.5px;color:rgba(255,255,255,.78)}
-
-@media (max-width:991px){
-  .apda-unified-nav{height:52px;padding:0 10px}
-  .apda-nav-toggler{display:inline-flex}
-  .apda-brand-text,.apda-nav-sep,.apda-desktop-nav,.apda-user-name{display:none}
-  .apda-user-pill{padding:3px;border-radius:50%}
-  .apda-pillar-link{padding:5px 8px;font-size:13px}
-}
+/* Top unified APDA navbar styles are served from canonical /forum/assets/apda-nav.css */
 
 /* ===== Main Forum Shell (#af-wrapper) ===== */
 .af-shell{max-width:1100px;margin:0 auto;padding:18px 16px 40px}

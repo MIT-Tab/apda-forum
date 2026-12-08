@@ -97,10 +97,11 @@ EOF
     fi
 fi
 
-# 5. Install site/forum performance, SSO, and unified brand MU-plugins, edge helpers, and fonts.
+# 5. Install site/forum performance, SSO, and unified brand MU-plugins, edge helpers, nav assets, and fonts.
 MU_DIR="${WP_ROOT}/wp-content/mu-plugins"
 FONT_DIR="${WP_ROOT}/wp-content/apda-fonts"
-run mkdir -p "${MU_DIR}" "${FONT_DIR}"
+NAV_DIR="${WP_ROOT}/wp-content/apda-nav"
+run mkdir -p "${MU_DIR}" "${FONT_DIR}" "${NAV_DIR}"
 for mu_file in forum-fast-boot.php apda-site-perf.php apda-admin-perf.php apda-sso.php apda-brand.php; do
     run install -m 0644 "${SCRIPT_DIR}/${mu_file}" "${MU_DIR}/${mu_file}"
 done
@@ -108,6 +109,9 @@ for edge_file in apda-fast-partial.php apda-fast-site.php; do
     run install -m 0644 "${SCRIPT_DIR}/${edge_file}" "${WP_ROOT}/${edge_file}"
 done
 run install -m 0644 "${SCRIPT_DIR}/apda-site-pjax.js" "${WP_ROOT}/wp-content/apda-site-pjax.js"
+for nav_file in apda-nav.css apda-nav.js; do
+    run install -m 0644 "${SCRIPT_DIR}/apda-nav/${nav_file}" "${NAV_DIR}/${nav_file}"
+done
 for font_file in "${SCRIPT_DIR}"/apda-fonts/*.woff2; do
     run install -m 0644 "${font_file}" "${FONT_DIR}/$(basename "${font_file}")"
 done
