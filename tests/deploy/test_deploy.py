@@ -313,6 +313,8 @@ class FastBootAssetTests(unittest.TestCase):
             'apda-admin-perf.php',
             'apda-sso.php',
             'apda-brand.php',
+            'apda-nav/apda-nav.css',
+            'apda-nav/apda-nav.js',
             'apda-fonts/bvp-400.woff2',
             'apda-fonts/bvp-500.woff2',
             'apda-fonts/bvp-600.woff2',
@@ -328,6 +330,8 @@ class FastBootAssetTests(unittest.TestCase):
 
         brand_src = (deploy_dir / 'apda-brand.php').read_text()
         self.assertIn('apda-unified-nav', brand_src)
+        self.assertIn('apda-nav/apda-nav.css', brand_src)
+        self.assertIn('apda-nav/apda-nav.js', brand_src)
         self.assertIn('bvp-600.woff2', brand_src)
         self.assertIn('apda_theme', brand_src)
 
@@ -336,7 +340,7 @@ class FastBootAssetTests(unittest.TestCase):
         self.assertNotIn('advanced-nocaptcha-recaptcha', site_perf_src)
 
         tune_src = (deploy_dir / 'tune-server').read_text()
-        for name in ('apda-site-perf.php', 'apda-admin-perf.php', 'apda-sso.php', 'apda-brand.php', 'apda-fast-site.php', 'apda-site-pjax.js'):
+        for name in ('apda-site-perf.php', 'apda-admin-perf.php', 'apda-sso.php', 'apda-brand.php', 'apda-fast-site.php', 'apda-site-pjax.js', 'apda-nav.css', 'apda-nav.js'):
             self.assertIn(name, tune_src)
 
     def test_rust_service_deploy_scripts_exist_and_parse(self):

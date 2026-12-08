@@ -1,66 +1,6 @@
 (() => {
-  const root = document.documentElement;
-  const sysDark = window.matchMedia('(prefers-color-scheme: dark)');
-
-  function readThemeCookie() {
-    const m = document.cookie.match(/(?:^|;\s*)apda_theme=(light|dark)(?:;|$)/);
-    return m ? m[1] : null;
-  }
-
-  function writeThemeCookie(mode) {
-    const host = window.location.hostname || '';
-    const domain =
-      host === 'apda.online' || host.endsWith('.apda.online')
-        ? '; domain=.apda.online'
-        : '';
-    const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `apda_theme=${mode}${domain}; path=/; max-age=31536000; SameSite=Lax${secure}`;
-  }
-
-  function applyTheme(mode) {
-    const resolved = mode === 'dark' || mode === 'light' ? mode : (sysDark.matches ? 'dark' : 'light');
-    root.dataset.darkmode = resolved;
-    const btn = document.getElementById('apda-theme-toggle');
-    if (btn) {
-      btn.setAttribute('aria-label', resolved === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
-      btn.querySelectorAll('[data-theme-icon]').forEach((el) => {
-        el.hidden = el.dataset.themeIcon !== resolved;
-      });
-    }
-  }
-
-  applyTheme(readThemeCookie());
-  sysDark.addEventListener('change', () => {
-    if (!readThemeCookie()) applyTheme(null);
-  });
-
+  // Unified APDA top nav, mobile drawer, and dark/light theme sync live in /forum/assets/apda-nav.js.
   document.addEventListener('DOMContentLoaded', () => {
-    applyTheme(readThemeCookie());
-
-    const themeBtn = document.getElementById('apda-theme-toggle');
-    if (themeBtn) {
-      themeBtn.addEventListener('click', () => {
-        const next = root.dataset.darkmode === 'dark' ? 'light' : 'dark';
-        writeThemeCookie(next);
-        applyTheme(next);
-      });
-    }
-
-    // Mobile drawer
-    const toggle = document.getElementById('apda-mobile-toggle');
-    const drawer = document.getElementById('apda-mobile-drawer');
-    const backdrop = document.getElementById('apda-mobile-backdrop');
-    const closeBtn = document.getElementById('apda-drawer-close');
-    function setDrawer(open) {
-      if (!drawer || !backdrop) return;
-      drawer.classList.toggle('is-open', open);
-      backdrop.classList.toggle('is-open', open);
-      if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-    if (toggle) toggle.addEventListener('click', () => setDrawer(!drawer.classList.contains('is-open')));
-    if (closeBtn) closeBtn.addEventListener('click', () => setDrawer(false));
-    if (backdrop) backdrop.addEventListener('click', () => setDrawer(false));
-
     // Classic Asgaros mobile forum sub-menu toggle
     const forumMenuBtn = document.getElementById('forum-navigation-mobile-btn');
     const forumNav = document.getElementById('forum-navigation');
@@ -71,21 +11,8 @@
       });
     }
 
-    // User menu dropdown
-    const userMenu = document.querySelector('.apda-user-menu');
-    const userBtn = document.getElementById('apda-user-pill');
-    if (userMenu && userBtn) {
-      userBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        userMenu.classList.toggle('is-open');
-      });
-      document.addEventListener('click', () => userMenu.classList.remove('is-open'));
-    }
-
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        setDrawer(false);
-        if (userMenu) userMenu.classList.remove('is-open');
         document.querySelectorAll('.af-react-picker[open]').forEach((d) => { d.open = false; });
       }
     });

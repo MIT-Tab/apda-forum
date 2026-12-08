@@ -25,8 +25,10 @@ use crate::{
     permissions, reactions,
 };
 
-const ASSET_VERSION: &str = "2";
+const ASSET_VERSION: &str = "3";
 
+const APDA_NAV_CSS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.css");
+const APDA_NAV_JS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.js");
 const FORUM_CSS: &str = include_str!("../assets/forum.css");
 const FORUM_JS: &str = include_str!("../assets/forum.js");
 const FONT_400: &[u8] = include_bytes!("../assets/fonts/bvp-400.woff2");
@@ -73,6 +75,8 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/forum/healthz", get(healthz))
         // Static assets (embedded, immutable)
+        .route("/forum/assets/apda-nav.css", get(asset_nav_css))
+        .route("/forum/assets/apda-nav.js", get(asset_nav_js))
         .route("/forum/assets/forum.css", get(asset_css))
         .route("/forum/assets/forum.js", get(asset_js))
         .route("/forum/assets/fonts/{file}", get(asset_font))
@@ -249,6 +253,35 @@ async fn healthz(State(state): State<AppState>) -> Response {
                 "version": env!("CARGO_PKG_VERSION"),
                 "db": db_ok,
             })),
+        )
+            .into_response(),
+    )
+}
+
+async fn asset_nav_css() -> Response {
+    with_engine_header(
+        (
+            [
+                (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ],
+            APDA_NAV_CSS,
+        )
+            .into_response(),
+    )
+}
+
+async fn asset_nav_js() -> Response {
+    with_engine_header(
+        (
+            [
+                (
+                    header::CONTENT_TYPE,
+                    "application/javascript; charset=utf-8",
+                ),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ],
+            APDA_NAV_JS,
         )
             .into_response(),
     )
