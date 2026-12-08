@@ -420,20 +420,19 @@ async fn overview(
             .collect::<Vec<_>>()
             .join(",")
     );
-    let overview_data = if let Some(hit) = state.overview_cache.get(&cache_key).await {
-        hit
-    } else {
-        match forum_reads::load_overview(&state.db, &snapshot, &accessible).await {
-            Ok(data) => {
-                state.overview_cache.insert(cache_key, data.clone()).await;
-                data
-            }
-            Err(_) => {
-                return html_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Failed to load forum overview.".to_owned(),
-                );
-            }
+    let overview_data = match state
+        .overview_cache
+        .try_get_with(cache_key, async {
+            forum_reads::load_overview(&state.db, &snapshot, &accessible).await
+        })
+        .await
+    {
+        Ok(data) => data,
+        Err(_) => {
+            return html_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to load forum overview.".to_owned(),
+            );
         }
     };
 
@@ -497,35 +496,32 @@ async fn forum_view(
         "std".to_owned()
     };
     let cache_key = format!("fv:{}:{}:{}", forum.id, page, viewer_scope);
-    let data = if let Some(hit) = state.forum_cache.get(&cache_key).await {
-        if !permissions::can_access_forum(&snapshot, forum.parent_id, &forum.status, user.as_ref())
-        {
+    if !permissions::can_access_forum(&snapshot, forum.parent_id, &forum.status, user.as_ref()) {
+        return html_response(
+            StatusCode::FORBIDDEN,
+            "You do not have permission to view this forum.".to_owned(),
+        );
+    }
+    let data = match state
+        .forum_cache
+        .try_get_with(cache_key, async {
+            forum_reads::load_forum_view(&state.db, &snapshot, forum.clone(), page, user.as_ref())
+                .await
+        })
+        .await
+    {
+        Ok(Some(d)) => d,
+        Ok(None) => {
             return html_response(
                 StatusCode::FORBIDDEN,
                 "You do not have permission to view this forum.".to_owned(),
             );
         }
-        hit
-    } else {
-        match forum_reads::load_forum_view(&state.db, &snapshot, forum.clone(), page, user.as_ref())
-            .await
-        {
-            Ok(Some(d)) => {
-                state.forum_cache.insert(cache_key, d.clone()).await;
-                d
-            }
-            Ok(None) => {
-                return html_response(
-                    StatusCode::FORBIDDEN,
-                    "You do not have permission to view this forum.".to_owned(),
-                );
-            }
-            Err(_) => {
-                return html_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Failed to load forum topics.".to_owned(),
-                );
-            }
+        Err(_) => {
+            return html_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to load forum topics.".to_owned(),
+            );
         }
     };
 
@@ -936,13 +932,32 @@ async fn members_view(
     let filter = q.filter.unwrap_or_default();
     let search = q.search.unwrap_or_default();
     let page = q.part.unwrap_or(1).max(1);
-    let data = match forum_reads::load_members(&state.db, &snapshot, &filter, &search, page).await {
-        Ok(d) => d,
-        Err(_) => {
-            return html_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Failed to load members.".to_owned(),
-            );
+    let data = if search.trim().is_empty() {
+        let mkey = format!("m:{filter}:{page}");
+        match state
+            .members_cache
+            .try_get_with(mkey, async {
+                forum_reads::load_members(&state.db, &snapshot, &filter, "", page).await
+            })
+            .await
+        {
+            Ok(d) => d,
+            Err(_) => {
+                return html_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Failed to load members.".to_owned(),
+                );
+            }
+        }
+    } else {
+        match forum_reads::load_members(&state.db, &snapshot, &filter, &search, page).await {
+            Ok(d) => d,
+            Err(_) => {
+                return html_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Failed to load members.".to_owned(),
+                );
+            }
         }
     };
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);

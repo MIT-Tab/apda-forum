@@ -24,7 +24,7 @@ use crate::{
     auth::AuthService,
     db::Db,
     environment::RuntimeConfig,
-    forum_reads::{ForumViewData, OverviewData},
+    forum_reads::{ForumViewData, MembersData, OverviewData},
     options::SiteSnapshot,
     results_profile::ResultsProfileClient,
 };
@@ -48,7 +48,8 @@ pub struct AppState {
     pub results_profiles: Arc<ResultsProfileClient>,
     pub snapshot_cache: Cache<&'static str, SiteSnapshot>,
     pub overview_cache: Cache<String, OverviewData>,
-    pub forum_cache: Cache<String, ForumViewData>,
+    pub forum_cache: Cache<String, Option<ForumViewData>>,
+    pub members_cache: Cache<String, MembersData>,
     pub count_views_async: bool,
 }
 
@@ -74,11 +75,15 @@ impl AppState {
                 .build(),
             overview_cache: Cache::builder()
                 .max_capacity(128)
-                .time_to_live(Duration::from_secs(10))
+                .time_to_live(Duration::from_secs(30))
                 .build(),
             forum_cache: Cache::builder()
                 .max_capacity(512)
-                .time_to_live(Duration::from_secs(10))
+                .time_to_live(Duration::from_secs(30))
+                .build(),
+            members_cache: Cache::builder()
+                .max_capacity(64)
+                .time_to_live(Duration::from_secs(60))
                 .build(),
             count_views_async: true,
         }
@@ -105,11 +110,15 @@ impl AppState {
                 .build(),
             overview_cache: Cache::builder()
                 .max_capacity(128)
-                .time_to_live(Duration::from_secs(10))
+                .time_to_live(Duration::from_secs(30))
                 .build(),
             forum_cache: Cache::builder()
                 .max_capacity(512)
-                .time_to_live(Duration::from_secs(10))
+                .time_to_live(Duration::from_secs(30))
+                .build(),
+            members_cache: Cache::builder()
+                .max_capacity(64)
+                .time_to_live(Duration::from_secs(60))
                 .build(),
             count_views_async: false,
         }
