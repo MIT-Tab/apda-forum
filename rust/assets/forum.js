@@ -61,6 +61,16 @@
     if (closeBtn) closeBtn.addEventListener('click', () => setDrawer(false));
     if (backdrop) backdrop.addEventListener('click', () => setDrawer(false));
 
+    // Classic Asgaros mobile forum sub-menu toggle
+    const forumMenuBtn = document.getElementById('forum-navigation-mobile-btn');
+    const forumNav = document.getElementById('forum-navigation');
+    if (forumMenuBtn && forumNav) {
+      forumMenuBtn.addEventListener('click', () => {
+        const open = forumNav.classList.toggle('is-open');
+        forumMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    }
+
     // User menu dropdown
     const userMenu = document.querySelector('.apda-user-menu');
     const userBtn = document.getElementById('apda-user-pill');

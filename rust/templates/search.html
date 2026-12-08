@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="af-page-head">
-  <h1 class="af-page-title">Search Forum</h1>
+  <h1 class="main-title">Search Forum</h1>
 </div>
 
-<section class="af-card">
+<section class="content-container">
   <form class="af-form" method="get" action="/forum/search/" role="search">
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <input type="search" name="keywords" maxlength="200" value="{{ data.filters.keywords }}" placeholder="Search posts and topics…" style="flex:1;min-width:200px;padding:9px 12px;border-radius:8px;border:1px solid var(--apda-border);background:var(--apda-surface-alt);color:var(--apda-text);font:inherit">
@@ -69,19 +69,19 @@
 {% endif %}
 
 {% if data.searched and not data.error %}
-<section class="af-card">
-  <div class="af-card-head"><span>Results ({{ data.total }})</span></div>
+<section class="content-container">
+  <div class="title-element"><span>Results ({{ data.total }})</span></div>
   {% if not data.results %}
   <div style="padding:20px;color:var(--apda-muted)">No matching posts found.</div>
   {% endif %}
   {% for r in data.results %}
   <div class="af-row">
     <div>
-      <a class="af-forum-title" href="/forum/topic/{{ r.topic_slug }}/#postid-{{ r.post_id }}">{{ r.topic_name }}</a>
-      <p class="af-forum-desc">{{ r.excerpt }}</p>
+      <a class="forum-title" href="/forum/topic/{{ r.topic_slug }}/#postid-{{ r.post_id }}">{{ r.topic_name }}</a>
+      <p class="forum-description">{{ r.excerpt }}</p>
     </div>
-    <div class="af-counts"><a href="/forum/forum/{{ r.forum_slug }}/">{{ r.forum_name }}</a></div>
-    <div class="af-lastpost">
+    <div class="forum-stats"><a href="/forum/forum/{{ r.forum_slug }}/">{{ r.forum_name }}</a></div>
+    <div class="forum-poster">
       by <a href="/forum/profile/{{ r.author_slug }}/">{{ r.author_name }}</a><br>{{ r.date_rel }}
     </div>
   </div>

@@ -27,6 +27,7 @@ pub struct ForumRow {
     pub sort: i64,
     pub status: String,
     pub icon: String,
+    pub icon_key: String,
     pub topic_count: i64,
     pub post_count: i64,
     pub last_post_id: Option<i64>,
@@ -38,7 +39,34 @@ pub struct ForumRow {
     pub last_author_id: i64,
     pub last_author_name: String,
     pub last_author_slug: String,
+    pub last_author_color: String,
     pub subforums: Vec<SubforumLink>,
+}
+
+pub fn normalize_forum_icon(raw_icon: &str, status: &str) -> String {
+    if status == "closed" {
+        return "lock".to_owned();
+    }
+    let lower = raw_icon.to_ascii_lowercase();
+    if lower.contains("bullhorn") {
+        "bullhorn".to_owned()
+    } else if lower.contains("university") || lower.contains("landmark") {
+        "university".to_owned()
+    } else if lower.contains("gavel") {
+        "gavel".to_owned()
+    } else if lower.contains("hand") {
+        "hand".to_owned()
+    } else if lower.contains("users") {
+        "users".to_owned()
+    } else if lower.contains("gamepad") {
+        "gamepad".to_owned()
+    } else if lower.contains("book") {
+        "book".to_owned()
+    } else if lower.contains("lock") {
+        "lock".to_owned()
+    } else {
+        "comments".to_owned()
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -114,6 +142,11 @@ pub async fn load_overview(
     let mut raw_forums: Vec<ForumRow> = Vec::with_capacity(forum_rows.len());
     for r in forum_rows {
         let id: i64 = r.try_get("id")?;
+        let status: String = r
+            .try_get::<String, _>("forum_status")
+            .unwrap_or_else(|_| "normal".to_owned());
+        let icon: String = r.try_get("icon").unwrap_or_default();
+        let icon_key = normalize_forum_icon(&icon, &status);
         forum_ids.push(id);
         raw_forums.push(ForumRow {
             id,
@@ -123,10 +156,9 @@ pub async fn load_overview(
             parent_id: r.try_get("parent_id")?,
             parent_forum: r.try_get("parent_forum")?,
             sort: r.try_get("sort").unwrap_or(0),
-            status: r
-                .try_get::<String, _>("forum_status")
-                .unwrap_or_else(|_| "normal".to_owned()),
-            icon: r.try_get("icon").unwrap_or_default(),
+            status,
+            icon,
+            icon_key,
             topic_count: 0,
             post_count: 0,
             last_post_id: None,
@@ -138,6 +170,7 @@ pub async fn load_overview(
             last_author_id: 0,
             last_author_name: String::new(),
             last_author_slug: String::new(),
+            last_author_color: String::new(),
             subforums: Vec::new(),
         });
     }
@@ -195,16 +228,23 @@ pub async fn load_overview(
             author_id: i64,
             author_name: String,
             author_slug: String,
+            author_ug_id: Option<i64>,
         }
         let mut last_post_meta: HashMap<i64, LastPostMeta> = HashMap::new();
         if !last_ids.is_empty() {
             let lph = vec!["?"; last_ids.len()].join(",");
             let date_expr = db.date_text("p.date");
+            let tr_tbl = db.table("term_relationships");
+            let tt_tbl = db.table("term_taxonomy");
             let lp_sql = format!(
                 "SELECT p.id, p.parent_id AS topic_id, {date_expr} AS post_date, p.author_id, \
                         t.name AS topic_name, t.slug AS topic_slug, \
                         COALESCE(u.display_name, u.user_login, 'Deleted User') AS author_name, \
-                        COALESCE(u.user_nicename, '') AS author_slug \
+                        COALESCE(u.user_nicename, '') AS author_slug, \
+                        (SELECT tt.term_id FROM {tr_tbl} tr \
+                         INNER JOIN {tt_tbl} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id \
+                         WHERE tr.object_id = p.author_id AND tt.taxonomy = 'asgarosforum-usergroup' \
+                         ORDER BY tt.term_id ASC LIMIT 1) AS author_ug_id \
                  FROM {p_tbl} p \
                  INNER JOIN {t_tbl} t ON t.id = p.parent_id \
                  LEFT JOIN {u_tbl} u ON u.ID = p.author_id \
@@ -226,6 +266,7 @@ pub async fn load_overview(
                         author_id: r.try_get("author_id").unwrap_or(0),
                         author_name: r.try_get("author_name").unwrap_or_default(),
                         author_slug: r.try_get("author_slug").unwrap_or_default(),
+                        author_ug_id: r.try_get::<Option<i64>, _>("author_ug_id").ok().flatten(),
                     },
                 );
             }
@@ -250,6 +291,12 @@ pub async fn load_overview(
                 } else {
                     lp.author_slug.clone()
                 };
+                if let Some(ug_id) = lp.author_ug_id
+                    && let Some(ug) = snapshot.usergroups.get(&ug_id)
+                    && ug.visibility != "hidden"
+                {
+                    f.last_author_color = ug.color.clone();
+                }
             }
         }
     }
@@ -444,6 +491,11 @@ pub async fn find_forum_by_slug_or_id(
     let Some(r) = row else {
         return Ok(None);
     };
+    let status: String = r
+        .try_get::<String, _>("forum_status")
+        .unwrap_or_else(|_| "normal".to_owned());
+    let icon: String = r.try_get("icon").unwrap_or_default();
+    let icon_key = normalize_forum_icon(&icon, &status);
     Ok(Some(ForumRow {
         id: r.try_get("id")?,
         name: r.try_get("name").unwrap_or_default(),
@@ -452,10 +504,9 @@ pub async fn find_forum_by_slug_or_id(
         parent_id: r.try_get("parent_id")?,
         parent_forum: r.try_get("parent_forum")?,
         sort: r.try_get("sort").unwrap_or(0),
-        status: r
-            .try_get::<String, _>("forum_status")
-            .unwrap_or_else(|_| "normal".to_owned()),
-        icon: r.try_get("icon").unwrap_or_default(),
+        status,
+        icon,
+        icon_key,
         topic_count: 0,
         post_count: 0,
         last_post_id: None,
@@ -467,6 +518,7 @@ pub async fn find_forum_by_slug_or_id(
         last_author_id: 0,
         last_author_name: String::new(),
         last_author_slug: String::new(),
+        last_author_color: String::new(),
         subforums: Vec::new(),
     }))
 }
@@ -528,6 +580,11 @@ pub async fn load_forum_view(
                 .bind(sf_id)
                 .fetch_one(&db.pool)
                 .await?;
+        let sf_status: String = r
+            .try_get::<String, _>("forum_status")
+            .unwrap_or_else(|_| "normal".to_owned());
+        let sf_icon: String = r.try_get("icon").unwrap_or_default();
+        let sf_icon_key = normalize_forum_icon(&sf_icon, &sf_status);
         subforums.push(ForumRow {
             id: sf_id,
             name: r.try_get("name").unwrap_or_default(),
@@ -536,10 +593,9 @@ pub async fn load_forum_view(
             parent_id: r.try_get("parent_id")?,
             parent_forum: r.try_get("parent_forum")?,
             sort: r.try_get("sort").unwrap_or(0),
-            status: r
-                .try_get::<String, _>("forum_status")
-                .unwrap_or_else(|_| "normal".to_owned()),
-            icon: r.try_get("icon").unwrap_or_default(),
+            status: sf_status,
+            icon: sf_icon,
+            icon_key: sf_icon_key,
             topic_count: sf_tc,
             post_count: sf_pc,
             last_post_id: None,
@@ -551,6 +607,7 @@ pub async fn load_forum_view(
             last_author_id: 0,
             last_author_name: String::new(),
             last_author_slug: String::new(),
+            last_author_color: String::new(),
             subforums: Vec::new(),
         });
     }

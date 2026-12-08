@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="af-page-head">
-  <h1 class="af-page-title">{{ heading }}</h1>
+  <h1 class="main-title">{{ heading }}</h1>
 </div>
 
 {% if error %}<div class="af-alert">{{ error }}</div>{% endif %}
 
-<section class="af-card">
+<section class="content-container">
   {% if mode == "move" %}
   <form class="af-form" method="post" action="{{ form_action }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

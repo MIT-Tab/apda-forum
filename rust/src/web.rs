@@ -25,7 +25,7 @@ use crate::{
     permissions, reactions,
 };
 
-const ASSET_VERSION: &str = "1";
+const ASSET_VERSION: &str = "2";
 
 const FORUM_CSS: &str = include_str!("../assets/forum.css");
 const FORUM_JS: &str = include_str!("../assets/forum.js");
