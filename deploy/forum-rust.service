@@ -1,0 +1,29 @@
+[Unit]
+Description=APDA Forum Rust web service
+After=network-online.target mysql.service
+Wants=network-online.target
+ConditionFileIsExecutable=/var/lib/forum-rust/current/apda-forum
+
+[Service]
+User=www-data
+Group=www-data
+SupplementaryGroups=apda-sso
+WorkingDirectory=/var/lib/forum-rust
+Environment=FORUM_RUST_BIND=127.0.0.1:9093
+Environment=WP_ROOT=/var/www/html/apda.online/public_html
+Environment=WP_SITE_URL=https://apda.online
+Environment=FORUM_RUST_RELEASE_ROOT=/var/lib/forum-rust/current
+EnvironmentFile=-/etc/default/forum-rust
+EnvironmentFile=-/etc/default/apda-sso
+ExecStart=/var/lib/forum-rust/current/apda-forum serve
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ReadWritePaths=/var/lib/forum-rust /var/www/html/apda.online/public_html/wp-content/uploads/asgarosforum
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+name: Rust forum checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [master]
+  workflow_dispatch: {}
+
+jobs:
+  lint:
+    name: Rust formatting, lint, and release build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy
+      - run: cargo +1.94.0 fmt --manifest-path rust/Cargo.toml --check
+      - run: cargo +1.94.0 clippy --manifest-path rust/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo +1.94.0 build --manifest-path rust/Cargo.toml --locked --release
+
+  native:
+    name: Rust tests and query budgets
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.94.0 --profile minimal
+      - run: cargo +1.94.0 test --manifest-path rust/Cargo.toml --locked
+      - run: bash -n deploy/prepare-rust-release.sh deploy/activate-rust-release.sh

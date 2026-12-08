@@ -185,16 +185,24 @@ if (!class_exists('ApdaUnifiedSso')) {
             }
             $ts  = (string) time();
             $sig = hash_hmac('sha256', "revoke|{$ts}|{$sid}", $secret);
+            $payload = array(
+                'sid' => $sid,
+                'ts'  => $ts,
+                'sig' => $sig,
+            );
             wp_remote_post(self::REVOKE_URL, array(
                 'timeout'   => 0.25,
                 'blocking'  => false,
                 'sslverify' => false,
                 'headers'   => array('Host' => 'results.apda.online'),
-                'body'      => array(
-                    'sid' => $sid,
-                    'ts'  => $ts,
-                    'sig' => $sig,
-                ),
+                'body'      => $payload,
+            ));
+            wp_remote_post('http://127.0.0.1:9093/forum/sso/revoke/', array(
+                'timeout'   => 0.25,
+                'blocking'  => false,
+                'sslverify' => false,
+                'headers'   => array('Host' => 'apda.online'),
+                'body'      => $payload,
             ));
         }
 

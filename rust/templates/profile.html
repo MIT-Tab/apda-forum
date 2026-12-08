@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="af-card">
+  <div class="af-profile-hero">
+    {% if options.enable_avatars %}<img src="{{ profile.avatar_url }}" alt="" width="88" height="88">{% endif %}
+    <div style="flex:1">
+      <h1 style="margin:0;font-size:24px">{{ profile.name }}</h1>
+      <div style="margin-top:4px;opacity:.88;font-size:14px">
+        {{ profile.role_label }}
+        {% if profile.is_banned %}<span class="af-badge af-badge-danger" style="margin-left:6px">Banned</span>{% endif %}
+      </div>
+      {% if profile.usergroups %}
+      <div style="margin-top:6px">
+        {% for ug in profile.usergroups %}<span class="af-ug-tag" style="color:#fff;border-color:rgba(255,255,255,.5)">{{ ug.name }}</span>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="af-btn" href="/forum/history/{{ profile.slug }}/">Post History</a>
+      {% if profile.can_ban %}
+      <form method="post" action="/forum/profile/{{ profile.id }}/ban">
+        <input type="hidden" name="csrf_token" value="{{ csrf_ban }}">
+        <button class="af-btn af-btn-danger" type="submit">{% if profile.is_banned %}Unban User{% else %}Ban User{% endif %}</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  <table class="af-profile-table">
+    <tr><th>Member Since</th><td>{{ profile.registered }}</td></tr>
+    <tr><th>Topics Started</th><td>{{ profile.topic_count }}</td></tr>
+    <tr><th>Posts Written</th><td>{{ profile.post_count }}</td></tr>
+    <tr><th>Reactions Received</th><td>{{ profile.reaction_count }}</td></tr>
+    {% if profile.signature %}<tr><th>Signature</th><td>{{ profile.signature }}</td></tr>{% endif %}
+    {% if profile.results_links %}
+    <tr>
+      <th>Results Profiles</th>
+      <td>
+        {% for rl in profile.results_links %}
+          {% if not loop.first %}, {% endif %}
+          <a href="{{ rl.url }}" target="_blank" rel="noopener">{{ rl.label }}</a>
+        {% endfor %}
+      </td>
+    </tr>
+    {% endif %}
+  </table>
+</section>
+{% endblock %}

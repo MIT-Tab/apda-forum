@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="af-page-head">
+  <h1 class="af-page-title">{{ heading }}</h1>
+</div>
+
+{% if error %}<div class="af-alert">{{ error }}</div>{% endif %}
+
+<section class="af-card">
+  {% if mode == "move" %}
+  <form class="af-form" method="post" action="{{ form_action }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="af-field">
+      <label for="target-forum">Destination Forum</label>
+      <select id="target-forum" name="target_forum_id" required>
+        {% for f in target_forums %}
+        <option value="{{ f.id }}"{% if f.id == current_forum_id %} selected{% endif %}>{{ f.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="af-btn af-btn-primary" type="submit">Move Topic</button>
+      <a class="af-btn" href="{{ cancel_url }}">Cancel</a>
+    </div>
+  </form>
+  {% else %}
+  <form class="af-form" method="post" action="{{ form_action }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if show_title %}
+    <div class="af-field">
+      <label for="af-subject">Subject</label>
+      <input id="af-subject" type="text" name="subject" maxlength="255" required value="{{ initial_title }}">
+    </div>
+    {% endif %}
+    <div class="af-field">
+      <label for="af-message">Message</label>
+      <textarea id="af-message" name="message" required>{{ initial_body }}</textarea>
+    </div>
+    {% if can_upload %}
+    <div class="af-field">
+      <label for="af-files">Attachments (optional)</label>
+      <input id="af-files" type="file" name="files" multiple>
+    </div>
+    {% endif %}
+    {% if can_poll %}
+    <details style="border:1px solid var(--apda-border);border-radius:8px;padding:10px 12px">
+      <summary style="cursor:pointer;font-weight:600;font-size:13.5px">Attach a Poll (optional)</summary>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+        <div class="af-field">
+          <label for="poll-title">Poll Question</label>
+          <input id="poll-title" type="text" name="poll_title" maxlength="255">
+        </div>
+        <div class="af-field">
+          <label for="poll-options">Options (one per line, at least 2)</label>
+          <textarea id="poll-options" name="poll_options" style="min-height:90px" placeholder="Option A&#10;Option B"></textarea>
+        </div>
+        <label style="font-size:13.5px"><input type="checkbox" name="poll_multiple" value="1"> Allow multiple selections</label>
+      </div>
+    </details>
+    {% endif %}
+    <div style="display:flex;gap:8px">
+      <button class="af-btn af-btn-primary" type="submit">{{ submit_label }}</button>
+      <a class="af-btn" href="{{ cancel_url }}">Cancel</a>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

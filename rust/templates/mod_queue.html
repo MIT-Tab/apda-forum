@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="af-page-head">
+  <h1 class="af-page-title">{{ heading }}</h1>
+</div>
+
+{% if queue_type == "reports" %}
+<section class="af-card">
+  <div class="af-card-head"><span>Reported Posts ({{ reports | length }})</span></div>
+  {% if not reports %}
+  <div style="padding:20px;color:var(--apda-muted)">No open reports.</div>
+  {% endif %}
+  {% for rep in reports %}
+  <div class="af-row">
+    <div>
+      <a class="af-forum-title" href="/forum/topic/{{ rep.topic_slug }}/#postid-{{ rep.post_id }}">{{ rep.topic_name }}</a>
+      <p class="af-forum-desc">{{ rep.excerpt }}</p>
+      <div class="af-forum-desc">Author: {{ rep.author_name }} &middot; Reported by {{ rep.reporter_name }} &middot; {{ rep.date_rel }}</div>
+    </div>
+    <div></div>
+    <div style="text-align:right">
+      <form method="post" action="/forum/reports/{{ rep.post_id }}/dismiss" style="display:inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_mod }}">
+        <button class="af-btn af-btn-sm" type="submit">Dismiss</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% else %}
+<section class="af-card">
+  <div class="af-card-head"><span>Unapproved Topics ({{ topics | length }})</span></div>
+  {% if not topics %}
+  <div style="padding:20px;color:var(--apda-muted)">No topics awaiting approval.</div>
+  {% endif %}
+  {% for t in topics %}
+  <div class="af-row">
+    <div>
+      <a class="af-forum-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
+      <div class="af-forum-desc">in <a href="/forum/forum/{{ t.forum_slug }}/">{{ t.forum_name }}</a> &middot; by {{ t.author_name }}</div>
+    </div>
+    <div></div>
+    <div style="text-align:right">
+      <form method="post" action="/forum/topic/{{ t.id }}/approve" style="display:inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_mod }}">
+        <button class="af-btn af-btn-sm af-btn-primary" type="submit">Approve</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

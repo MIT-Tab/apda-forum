@@ -338,3 +338,21 @@ class FastBootAssetTests(unittest.TestCase):
         tune_src = (deploy_dir / 'tune-server').read_text()
         for name in ('apda-site-perf.php', 'apda-admin-perf.php', 'apda-sso.php', 'apda-brand.php', 'apda-fast-site.php', 'apda-site-pjax.js'):
             self.assertIn(name, tune_src)
+
+    def test_rust_service_deploy_scripts_exist_and_parse(self):
+        import subprocess
+        rust_deploy = ROOT / 'deploy'
+        for name in (
+            'forum-rust.service',
+            'prepare-rust-release.sh',
+            'activate-rust-release.sh',
+            'apda-forum-rust-proxy.conf',
+        ):
+            self.assertTrue((rust_deploy / name).is_file(), f'missing deploy/{name}')
+        for sh in ('prepare-rust-release.sh', 'activate-rust-release.sh'):
+            res = subprocess.run(['bash', '-n', str(rust_deploy / sh)], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, res.stderr)
+        unit = (rust_deploy / 'forum-rust.service').read_text()
+        self.assertIn('NoNewPrivileges=yes', unit)
+        self.assertIn('ProtectSystem=strict', unit)
+        self.assertIn('127.0.0.1:9093', unit)

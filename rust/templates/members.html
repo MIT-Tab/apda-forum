@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="af-page-head">
+  <div>
+    <h1 class="af-page-title">Members</h1>
+    <p class="af-page-sub">{{ data.total_members }} registered members</p>
+  </div>
+  <form method="get" action="/forum/members/" style="display:flex;gap:6px;flex-wrap:wrap">
+    <input type="search" name="search" value="{{ data.search }}" placeholder="Find member…" style="padding:7px 11px;border-radius:7px;border:1px solid var(--apda-border);background:var(--apda-surface);color:var(--apda-text);font:inherit">
+    <select name="filter" style="padding:7px 10px;border-radius:7px;border:1px solid var(--apda-border);background:var(--apda-surface);color:var(--apda-text);font:inherit">
+      <option value="">All Roles</option>
+      <option value="administrator"{% if data.filter == "administrator" %} selected{% endif %}>Administrators</option>
+      <option value="moderator"{% if data.filter == "moderator" %} selected{% endif %}>Moderators</option>
+      <option value="banned"{% if data.filter == "banned" %} selected{% endif %}>Banned</option>
+    </select>
+    <button class="af-btn af-btn-primary af-btn-sm" type="submit">Filter</button>
+  </form>
+</div>
+
+<section class="af-card">
+  <div class="af-card-head"><span>Members Directory</span></div>
+  {% if not data.members %}
+  <div style="padding:20px;color:var(--apda-muted)">No members matched that filter.</div>
+  {% endif %}
+  {% for m in data.members %}
+  <div class="af-row">
+    <div style="display:flex;align-items:center;gap:12px">
+      {% if options.enable_avatars %}<img src="{{ m.avatar_url }}" alt="" width="40" height="40" style="border-radius:50%;object-fit:cover" loading="lazy">{% endif %}
+      <div>
+        <a class="af-forum-title" href="/forum/profile/{{ m.slug }}/">{{ m.name }}</a>
+        <div class="af-forum-desc">Joined {{ m.registered }}</div>
+      </div>
+    </div>
+    <div class="af-counts"><strong>{{ m.post_count }}</strong> Posts</div>
+    <div class="af-lastpost"><a href="/forum/history/{{ m.slug }}/">View Post History</a></div>
+  </div>
+  {% endfor %}
+</section>
+
+{% if data.total_pages > 1 %}
+<nav class="af-pagination" aria-label="Pagination">
+  {% if data.page > 1 %}<a class="af-page-link" href="/forum/members/?filter={{ data.filter }}&search={{ data.search }}&part={{ data.page - 1 }}">&laquo; Prev</a>{% endif %}
+  <span class="af-page-link is-active">Page {{ data.page }} of {{ data.total_pages }}</span>
+  {% if data.page < data.total_pages %}<a class="af-page-link" href="/forum/members/?filter={{ data.filter }}&search={{ data.search }}&part={{ data.page + 1 }}">Next &raquo;</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
