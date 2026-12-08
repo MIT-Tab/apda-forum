@@ -25,7 +25,7 @@ use crate::{
     permissions, reactions,
 };
 
-const ASSET_VERSION: &str = "3";
+const ASSET_VERSION: &str = "4";
 
 const APDA_NAV_CSS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.css");
 const APDA_NAV_JS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.js");
