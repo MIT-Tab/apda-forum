@@ -620,3 +620,173 @@ pub async fn set_user_ban(db: &Db, target_user_id: i64, ban: bool) -> Result<(),
     let role = if ban { "banned" } else { "normal" };
     upsert_usermeta(db, target_user_id, "asgarosforum_role", role).await
 }
+
+const APDA_MEMBER_ROLES: [&str; 2] = ["subscriber", "private_side_viewer"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantPermissionsError {
+    Denied,
+    Unavailable,
+    Failed,
+}
+
+/// Grant APDA member permissions (WordPress roles `subscriber` + `private_side_viewer`
+/// and `apda-members` Asgaros Forum usergroup), matching `AsgarosForumApdaSiteAssets::grant_member_permissions`.
+pub async fn grant_member_permissions(
+    db: &Db,
+    snapshot: &SiteSnapshot,
+    target_user_id: i64,
+) -> Result<i64, GrantPermissionsError> {
+    if target_user_id <= 0 {
+        return Err(GrantPermissionsError::Denied);
+    }
+
+    let u_tbl = db.table("users");
+    let exists: Option<i64> =
+        crate::db::raw_scalar(format!("SELECT ID FROM {u_tbl} WHERE ID = ? LIMIT 1"))
+            .bind(target_user_id)
+            .fetch_optional(&db.pool)
+            .await
+            .map_err(|_| GrantPermissionsError::Failed)?;
+    if exists.is_none() {
+        return Err(GrantPermissionsError::Denied);
+    }
+
+    let um_tbl = db.table("usermeta");
+    let cap_key = format!("{}capabilities", db.prefix);
+    let raw_caps: Option<String> = crate::db::raw_scalar(format!(
+        "SELECT meta_value FROM {um_tbl} WHERE user_id = ? AND meta_key = ? LIMIT 1"
+    ))
+    .bind(target_user_id)
+    .bind(&cap_key)
+    .fetch_optional(&db.pool)
+    .await
+    .map_err(|_| GrantPermissionsError::Failed)?;
+
+    let mut entries: Vec<(php_serialize::PhpValue, php_serialize::PhpValue)> = raw_caps
+        .as_deref()
+        .and_then(php_serialize::unserialize)
+        .and_then(|v| match v {
+            php_serialize::PhpValue::Array(arr) => Some(arr),
+            _ => None,
+        })
+        .unwrap_or_default();
+
+    let is_target_site_admin = entries
+        .iter()
+        .any(|(k, v)| k.as_str() == Some("administrator") && v.as_bool().unwrap_or(false));
+    if is_target_site_admin {
+        return Err(GrantPermissionsError::Denied);
+    }
+
+    let Some(group) = snapshot.apda_members_group() else {
+        return Err(GrantPermissionsError::Unavailable);
+    };
+
+    // Ensure both roles exist in wp_user_roles before modifying the target account.
+    let opt_tbl = db.table("options");
+    let roles_key = format!("{}user_roles", db.prefix);
+    let raw_roles: Option<String> = crate::db::raw_scalar(format!(
+        "SELECT option_value FROM {opt_tbl} WHERE option_name = ? LIMIT 1"
+    ))
+    .bind(&roles_key)
+    .fetch_optional(&db.pool)
+    .await
+    .map_err(|_| GrantPermissionsError::Failed)?;
+    let parsed_roles = raw_roles.as_deref().and_then(php_serialize::unserialize);
+    let roles_available = parsed_roles.as_ref().is_some_and(|roles| {
+        APDA_MEMBER_ROLES
+            .iter()
+            .all(|role| roles.get(role).is_some())
+    });
+    if !roles_available {
+        return Err(GrantPermissionsError::Unavailable);
+    }
+
+    // 1. Add user to apda-members usergroup idempotently.
+    let tr_tbl = db.table("term_relationships");
+    let tt_tbl = db.table("term_taxonomy");
+    let already_member: i64 = crate::db::raw_scalar(format!(
+        "SELECT COUNT(*) FROM {tr_tbl} WHERE object_id = ? AND term_taxonomy_id = ?"
+    ))
+    .bind(target_user_id)
+    .bind(group.term_taxonomy_id)
+    .fetch_one(&db.pool)
+    .await
+    .map_err(|_| GrantPermissionsError::Failed)?;
+
+    if already_member == 0 {
+        crate::db::raw_query(format!(
+            "INSERT INTO {tr_tbl} (object_id, term_taxonomy_id, term_order) VALUES (?, ?, 0)"
+        ))
+        .bind(target_user_id)
+        .bind(group.term_taxonomy_id)
+        .execute(&db.pool)
+        .await
+        .map_err(|_| GrantPermissionsError::Failed)?;
+
+        let new_count: i64 = crate::db::raw_scalar(format!(
+            "SELECT COUNT(*) FROM {tr_tbl} WHERE term_taxonomy_id = ?"
+        ))
+        .bind(group.term_taxonomy_id)
+        .fetch_one(&db.pool)
+        .await
+        .map_err(|_| GrantPermissionsError::Failed)?;
+
+        crate::db::raw_query(format!(
+            "UPDATE {tt_tbl} SET count = ? WHERE term_taxonomy_id = ?"
+        ))
+        .bind(new_count)
+        .bind(group.term_taxonomy_id)
+        .execute(&db.pool)
+        .await
+        .map_err(|_| GrantPermissionsError::Failed)?;
+    }
+
+    // 2. Add subscriber + private_side_viewer roles additively to wp_capabilities.
+    for role in APDA_MEMBER_ROLES {
+        if let Some((_, val)) = entries.iter_mut().find(|(k, _)| k.as_str() == Some(role)) {
+            *val = php_serialize::PhpValue::Bool(true);
+        } else {
+            entries.push((
+                php_serialize::PhpValue::String(role.to_owned()),
+                php_serialize::PhpValue::Bool(true),
+            ));
+        }
+    }
+    let encoded_caps = php_serialize::serialize(&php_serialize::PhpValue::Array(entries));
+    upsert_usermeta(db, target_user_id, &cap_key, &encoded_caps)
+        .await
+        .map_err(|_| GrantPermissionsError::Failed)?;
+
+    Ok(group.id)
+}
+
+/// Best-effort invalidation of WordPress Redis Object Cache keys for a user whose
+/// roles/usergroups were updated from Rust so wp-admin immediately sees the new state.
+pub async fn invalidate_wp_redis_user_cache(target_user_id: i64, group_term_id: i64) {
+    use tokio::{
+        io::AsyncWriteExt,
+        net::TcpStream,
+        time::{Duration, timeout},
+    };
+
+    let keys = [
+        format!("wp:user_meta:{target_user_id}"),
+        format!("wp:users:{target_user_id}"),
+        format!("wp:asgarosforum-usergroup_relationships:{target_user_id}"),
+        format!("wp:terms:{group_term_id}"),
+        format!("wp:term_meta:{group_term_id}"),
+    ];
+    let mut cmd = format!("*{}\r\n$6\r\nUNLINK\r\n", keys.len() + 1);
+    for key in &keys {
+        cmd.push_str(&format!("${}\r\n{key}\r\n", key.len()));
+    }
+    let _ = timeout(Duration::from_millis(150), async {
+        if let Ok(mut stream) = TcpStream::connect("127.0.0.1:6379").await {
+            let _ = stream.write_all(cmd.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    })
+    .await;
+}

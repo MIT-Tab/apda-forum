@@ -103,9 +103,10 @@ if (!class_exists('ApdaBrandChrome')) {
                     $by_parent[$parent] = array();
                 }
                 $url = self::canonicalize_schedule_url((string) $item->url);
+                $title = html_entity_decode((string) $item->title, ENT_QUOTES | ENT_HTML5, 'UTF-8');
                 $by_parent[$parent][] = array(
                     'id'     => $id,
-                    'title'  => (string) $item->title,
+                    'title'  => $title,
                     'url'    => $url,
                     'target' => (string) $item->target,
                     'noPjax' => (strpos($url, self::SCHEDULE_URL) === 0),
