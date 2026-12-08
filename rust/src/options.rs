@@ -553,10 +553,10 @@ pub fn parse_forum_options(raw: &str) -> Option<ForumOptions> {
     let i = |k: &str| parsed.get(k).and_then(PhpValue::as_i64);
 
     if let Some(v) = s("forum_title") {
-        o.forum_title = v;
+        o.forum_title = crate::content::strip_slashes(&v);
     }
     if let Some(v) = s("forum_description") {
-        o.forum_description = v;
+        o.forum_description = crate::content::strip_slashes(&v);
     }
     if let Some(v) = i("location") {
         o.location = v;

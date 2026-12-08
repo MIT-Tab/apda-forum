@@ -109,6 +109,10 @@ pub struct OverviewData {
 }
 
 /// Load overview categories, forums, subforums, last posts, and stats in 5 O(1) batched queries.
+fn unslash_col(r: &sqlx::any::AnyRow, col: &str) -> String {
+    content::strip_slashes(&r.try_get::<String, _>(col).unwrap_or_default())
+}
+
 pub async fn load_overview(
     db: &Db,
     snapshot: &SiteSnapshot,
@@ -150,9 +154,9 @@ pub async fn load_overview(
         forum_ids.push(id);
         raw_forums.push(ForumRow {
             id,
-            name: r.try_get("name").unwrap_or_default(),
+            name: unslash_col(&r, "name"),
             slug: r.try_get("slug").unwrap_or_default(),
-            description: r.try_get("description").unwrap_or_default(),
+            description: unslash_col(&r, "description"),
             parent_id: r.try_get("parent_id")?,
             parent_forum: r.try_get("parent_forum")?,
             sort: r.try_get("sort").unwrap_or(0),
@@ -260,7 +264,7 @@ pub async fn load_overview(
                     pid,
                     LastPostMeta {
                         topic_id: r.try_get("topic_id")?,
-                        topic_name: r.try_get("topic_name").unwrap_or_default(),
+                        topic_name: unslash_col(&r, "topic_name"),
                         topic_slug: r.try_get("topic_slug").unwrap_or_default(),
                         post_date: r.try_get("post_date").unwrap_or_default(),
                         author_id: r.try_get("author_id").unwrap_or(0),
@@ -498,9 +502,9 @@ pub async fn find_forum_by_slug_or_id(
     let icon_key = normalize_forum_icon(&icon, &status);
     Ok(Some(ForumRow {
         id: r.try_get("id")?,
-        name: r.try_get("name").unwrap_or_default(),
+        name: unslash_col(&r, "name"),
         slug: r.try_get("slug").unwrap_or_default(),
-        description: r.try_get("description").unwrap_or_default(),
+        description: unslash_col(&r, "description"),
         parent_id: r.try_get("parent_id")?,
         parent_forum: r.try_get("parent_forum")?,
         sort: r.try_get("sort").unwrap_or(0),
@@ -551,7 +555,7 @@ pub async fn load_forum_view(
         .await?
         .map(|r| SubforumLink {
             id: r.try_get("id").unwrap_or(0),
-            name: r.try_get("name").unwrap_or_default(),
+            name: unslash_col(&r, "name"),
             slug: r.try_get("slug").unwrap_or_default(),
         })
     } else {
@@ -587,9 +591,9 @@ pub async fn load_forum_view(
         let sf_icon_key = normalize_forum_icon(&sf_icon, &sf_status);
         subforums.push(ForumRow {
             id: sf_id,
-            name: r.try_get("name").unwrap_or_default(),
+            name: unslash_col(&r, "name"),
             slug: r.try_get("slug").unwrap_or_default(),
-            description: r.try_get("description").unwrap_or_default(),
+            description: unslash_col(&r, "description"),
             parent_id: r.try_get("parent_id")?,
             parent_forum: r.try_get("parent_forum")?,
             sort: r.try_get("sort").unwrap_or(0),
@@ -737,7 +741,7 @@ async fn hydrate_topic_list(
         }
         items.push(TopicListItem {
             id,
-            name: r.try_get("name").unwrap_or_default(),
+            name: unslash_col(&r, "name"),
             slug: r.try_get("slug").unwrap_or_default(),
             forum_id: r.try_get("parent_id").unwrap_or(0),
             forum_name: forum_name.to_owned(),
@@ -1180,7 +1184,7 @@ pub async fn load_topic_view(
 
     Ok(Some(TopicViewData {
         id: topic_id,
-        name: tr.try_get("name").unwrap_or_default(),
+        name: unslash_col(&tr, "name"),
         slug: tr.try_get("slug").unwrap_or_default(),
         views: tr.try_get("views").unwrap_or(0),
         sticky: tr.try_get("sticky").unwrap_or(0),
@@ -1188,7 +1192,7 @@ pub async fn load_topic_view(
         approved,
         author_id: topic_author_id,
         forum_id,
-        forum_name: tr.try_get("forum_name").unwrap_or_default(),
+        forum_name: unslash_col(&tr, "forum_name"),
         forum_slug: tr.try_get("forum_slug").unwrap_or_default(),
         forum_status,
         category_id: cat_id,
@@ -1292,7 +1296,7 @@ async fn load_author_cards(
             continue;
         };
         if mk == "asgarosforum_signature" && snapshot.options.allow_signatures {
-            card.signature = mv.trim().to_owned();
+            card.signature = content::strip_slashes(mv.trim());
         } else if mk == "asgarosforum_role" {
             match mv.trim() {
                 "administrator" => {
@@ -1370,7 +1374,7 @@ async fn load_poll(
     };
 
     let poll_id: i64 = prow.try_get("id")?;
-    let title: String = prow.try_get("title").unwrap_or_default();
+    let title: String = unslash_col(&prow, "title");
     let multiple = prow.try_get::<i64, _>("multiple").unwrap_or(0) != 0;
 
     let opt_rows = crate::db::raw_query(format!(
@@ -1406,7 +1410,7 @@ async fn load_poll(
     let mut options = Vec::with_capacity(opt_rows.len());
     for or in opt_rows {
         let oid: i64 = or.try_get("id")?;
-        let otitle: String = or.try_get("title").unwrap_or_default();
+        let otitle: String = unslash_col(&or, "title");
         let votes = counts.get(&oid).copied().unwrap_or(0);
         let percent = if total_votes > 0 {
             (votes * 100 + total_votes / 2) / total_votes
@@ -1537,9 +1541,9 @@ pub async fn load_activity(
         items.push(ActivityItem {
             post_id: r.try_get("post_id")?,
             topic_id: r.try_get("topic_id")?,
-            topic_name: r.try_get("topic_name").unwrap_or_default(),
+            topic_name: unslash_col(&r, "topic_name"),
             topic_slug: r.try_get("topic_slug").unwrap_or_default(),
-            forum_name: r.try_get("forum_name").unwrap_or_default(),
+            forum_name: unslash_col(&r, "forum_name"),
             forum_slug: r.try_get("forum_slug").unwrap_or_default(),
             author_name: r.try_get("author_name").unwrap_or_default(),
             author_slug: if aslug.is_empty() {
@@ -1633,11 +1637,11 @@ pub async fn run_search(
         let rows = fq.fetch_all(&db.pool).await?;
         let mut names_by_id: HashMap<i64, String> = HashMap::new();
         for r in &rows {
-            names_by_id.insert(r.try_get("id")?, r.try_get("name").unwrap_or_default());
+            names_by_id.insert(r.try_get("id")?, unslash_col(r, "name"));
         }
         for r in rows {
             let id: i64 = r.try_get("id")?;
-            let name: String = r.try_get("name").unwrap_or_default();
+            let name: String = unslash_col(&r, "name");
             let pf: i64 = r.try_get("parent_forum").unwrap_or(0);
             let label = if pf > 0
                 && let Some(pname) = names_by_id.get(&pf)
@@ -1895,9 +1899,9 @@ pub async fn run_search(
             results.push(SearchResultItem {
                 post_id,
                 topic_id: tid,
-                topic_name: r.try_get("topic_name").unwrap_or_default(),
+                topic_name: unslash_col(&r, "topic_name"),
                 topic_slug: r.try_get("topic_slug").unwrap_or_default(),
-                forum_name: r.try_get("forum_name").unwrap_or_default(),
+                forum_name: unslash_col(&r, "forum_name"),
                 forum_slug: r.try_get("forum_slug").unwrap_or_default(),
                 author_name: r.try_get("author_name").unwrap_or_default(),
                 author_slug: if aslug.is_empty() {
@@ -2045,9 +2049,9 @@ pub async fn run_search(
         results.push(SearchResultItem {
             post_id: r.try_get("post_id")?,
             topic_id: r.try_get("topic_id")?,
-            topic_name: r.try_get("topic_name").unwrap_or_default(),
+            topic_name: unslash_col(&r, "topic_name"),
             topic_slug: r.try_get("topic_slug").unwrap_or_default(),
-            forum_name: r.try_get("forum_name").unwrap_or_default(),
+            forum_name: unslash_col(&r, "forum_name"),
             forum_slug: r.try_get("forum_slug").unwrap_or_default(),
             author_name: r.try_get("author_name").unwrap_or_default(),
             author_slug: if aslug.is_empty() {
@@ -2422,9 +2426,9 @@ pub async fn load_history(
         posts.push(ActivityItem {
             post_id: r.try_get("post_id")?,
             topic_id: r.try_get("topic_id")?,
-            topic_name: r.try_get("topic_name").unwrap_or_default(),
+            topic_name: unslash_col(&r, "topic_name"),
             topic_slug: r.try_get("topic_slug").unwrap_or_default(),
-            forum_name: r.try_get("forum_name").unwrap_or_default(),
+            forum_name: unslash_col(&r, "forum_name"),
             forum_slug: r.try_get("forum_slug").unwrap_or_default(),
             author_name: profile.name.clone(),
             author_slug: profile.slug.clone(),
@@ -2509,7 +2513,7 @@ pub async fn load_unread(
         forum_meta.insert(
             fid,
             (
-                r.try_get("name").unwrap_or_default(),
+                unslash_col(&r, "name"),
                 r.try_get("slug").unwrap_or_default(),
             ),
         );
@@ -2581,7 +2585,7 @@ pub async fn load_unread(
             tid,
             TopicListItem {
                 id: tid,
-                name: r.try_get("name").unwrap_or_default(),
+                name: unslash_col(&r, "name"),
                 slug: r.try_get("slug").unwrap_or_default(),
                 forum_id: fid,
                 forum_name: fname,
@@ -2660,7 +2664,7 @@ pub async fn load_reports(db: &Db) -> Result<Vec<ReportRow>, sqlx::Error> {
         out.push(ReportRow {
             post_id: r.try_get("post_id")?,
             topic_id: r.try_get("topic_id")?,
-            topic_name: r.try_get("topic_name").unwrap_or_default(),
+            topic_name: unslash_col(&r, "topic_name"),
             topic_slug: r.try_get("topic_slug").unwrap_or_default(),
             author_name: r.try_get("author_name").unwrap_or_default(),
             reporter_name: r.try_get("reporter_name").unwrap_or_default(),
@@ -2692,10 +2696,10 @@ pub async fn load_unapproved_topics(db: &Db) -> Result<Vec<TopicListItem>, sqlx:
         let aslug: String = r.try_get("author_slug").unwrap_or_default();
         out.push(TopicListItem {
             id: r.try_get("id")?,
-            name: r.try_get("name").unwrap_or_default(),
+            name: unslash_col(&r, "name"),
             slug: r.try_get("slug").unwrap_or_default(),
             forum_id: r.try_get("parent_id").unwrap_or(0),
-            forum_name: r.try_get("forum_name").unwrap_or_default(),
+            forum_name: unslash_col(&r, "forum_name"),
             forum_slug: r.try_get("forum_slug").unwrap_or_default(),
             author_id: aid,
             author_name: r.try_get("author_name").unwrap_or_default(),
