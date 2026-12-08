@@ -14,7 +14,7 @@ if (!class_exists('ApdaBrandChrome')) {
     class ApdaBrandChrome {
         const LOGO_SM = 'https://apda.online/wp-content/uploads/2020/05/APDA-Logo-Squarized-150x150.png';
         const LOGO_LG = 'https://apda.online/wp-content/uploads/2020/05/APDA-Logo-Squarized-300x300.png';
-        const NAV_ASSET_VERSION = '3';
+        const NAV_ASSET_VERSION = '4';
 
         public static function current_url() {
             $uri = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '/';
