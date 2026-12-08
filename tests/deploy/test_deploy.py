@@ -335,6 +335,9 @@ class FastBootAssetTests(unittest.TestCase):
         self.assertIn('upgrade_recent_results_embed', brand_src)
         self.assertIn('recent-results/?embed=1', brand_src)
         self.assertIn('restore_bylaws_heading_anchors', brand_src)
+        self.assertIn('redirect_legacy_schedule', brand_src)
+        self.assertIn('canonicalize_schedule_url', brand_src)
+        self.assertIn('https://results.apda.online/core/schedules/', brand_src)
         self.assertIn('bvp-600.woff2', brand_src)
         self.assertIn('apda_theme', brand_src)
 

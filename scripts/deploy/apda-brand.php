@@ -15,6 +15,54 @@ if (!class_exists('ApdaBrandChrome')) {
         const LOGO_SM = 'https://apda.online/wp-content/uploads/2020/05/APDA-Logo-Squarized-150x150.png';
         const LOGO_LG = 'https://apda.online/wp-content/uploads/2020/05/APDA-Logo-Squarized-300x300.png';
         const NAV_ASSET_VERSION = '4';
+        const SCHEDULE_URL = 'https://results.apda.online/core/schedules/';
+
+        public static function canonicalize_schedule_url($url) {
+            $url = (string) $url;
+            if ($url === '') {
+                return $url;
+            }
+            $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+            $path = strtolower(trim((string) wp_parse_url($url, PHP_URL_PATH), '/'));
+            if ($path !== 'schedule') {
+                return $url;
+            }
+            if ($host !== '' && $host !== 'apda.online' && $host !== 'www.apda.online') {
+                $site_host = strtolower((string) wp_parse_url(home_url('/'), PHP_URL_HOST));
+                if ($host !== $site_host) {
+                    return $url;
+                }
+            }
+            $query = (string) wp_parse_url($url, PHP_URL_QUERY);
+            if ($query !== '') {
+                parse_str($query, $params);
+                if (isset($params['season']) && is_string($params['season']) && preg_match('/^\d{4}$/', $params['season'])) {
+                    return self::SCHEDULE_URL . '?season=' . $params['season'];
+                }
+            }
+            return self::SCHEDULE_URL;
+        }
+
+        public static function redirect_legacy_schedule() {
+            if (is_admin() || wp_doing_ajax() || (defined('REST_REQUEST') && REST_REQUEST)) {
+                return;
+            }
+            $uri  = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '';
+            $path = strtolower(trim((string) wp_parse_url($uri, PHP_URL_PATH), '/'));
+            if ($path !== 'schedule') {
+                return;
+            }
+            $target = self::SCHEDULE_URL;
+            $query  = (string) wp_parse_url($uri, PHP_URL_QUERY);
+            if ($query !== '') {
+                parse_str($query, $params);
+                if (isset($params['season']) && is_string($params['season']) && preg_match('/^\d{4}$/', $params['season'])) {
+                    $target .= '?season=' . $params['season'];
+                }
+            }
+            wp_redirect($target, 301, 'APDA Unified Schedule');
+            exit;
+        }
 
         public static function current_url() {
             $uri = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '/';
@@ -54,12 +102,13 @@ if (!class_exists('ApdaBrandChrome')) {
                 if (!isset($by_parent[$parent])) {
                     $by_parent[$parent] = array();
                 }
+                $url = self::canonicalize_schedule_url((string) $item->url);
                 $by_parent[$parent][] = array(
                     'id'     => $id,
                     'title'  => (string) $item->title,
-                    'url'    => (string) $item->url,
+                    'url'    => $url,
                     'target' => (string) $item->target,
-                    'noPjax' => false,
+                    'noPjax' => (strpos($url, self::SCHEDULE_URL) === 0),
                 );
             }
 
@@ -439,6 +488,9 @@ add_filter('the_content', array('ApdaBrandChrome', 'upgrade_recent_results_embed
 
 // 0d. Restore heading id anchors stripped by the WordPress visual editor on pages with .bylaws-toc.
 add_filter('the_content', array('ApdaBrandChrome', 'restore_bylaws_heading_anchors'), 25);
+
+// 0e. Redirect legacy /schedule/ URL to the unified Standings schedule page.
+add_action('template_redirect', array('ApdaBrandChrome', 'redirect_legacy_schedule'), 1);
 
 // 0a. Self-hosted Be Vietnam Pro (400,500,600,700) Latin woff2 preloaded with font-display:block for zero-jitter rendering.
 // (Loaded inline at wp_head priority 1 below — zero external Google Fonts round trips.)
