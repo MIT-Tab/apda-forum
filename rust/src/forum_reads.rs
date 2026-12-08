@@ -2263,70 +2263,129 @@ pub async fn load_unread(
     let p_tbl = db.table("forum_posts");
     let u_tbl = db.table("users");
 
-    let date_expr = db.date_text("MAX(p.date)");
-    // Filter `p.date > ?` in WHERE so MySQL uses the `wp_forum_posts.date` index instead of scanning all 45k posts!
-    let sql = format!(
-        "SELECT t.id, t.name, t.slug, t.parent_id, t.author_id, t.views, t.sticky, t.closed, t.approved, \
-                f.name AS forum_name, f.slug AS forum_slug, \
-                MAX(p.id) AS last_post_id, COUNT(p.id) AS post_count, {date_expr} AS last_date \
-         FROM {p_tbl} p \
-         INNER JOIN {t_tbl} t ON t.id = p.parent_id \
-         INNER JOIN {f_tbl} f ON f.id = t.parent_id \
-         WHERE p.date > ? AND f.parent_id IN ({ph}) AND f.forum_status <> 'private' AND t.approved = 1 \
-         GROUP BY t.id \
-         ORDER BY last_post_id DESC LIMIT 50"
-    );
-    let mut q = crate::db::raw_query(sql).bind(&cleared);
+    // Step 1: get accessible non-private forum IDs (tiny table, ~20 rows).
+    let mut fq = crate::db::raw_query(format!(
+        "SELECT id, name, slug FROM {f_tbl} WHERE parent_id IN ({ph}) AND forum_status <> 'private'"
+    ));
     for cid in accessible_cats {
-        q = q.bind(*cid);
+        fq = fq.bind(*cid);
     }
-    let rows = q.fetch_all(&db.pool).await?;
+    let forum_rows = fq.fetch_all(&db.pool).await?;
+    if forum_rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut forum_meta: HashMap<i64, (String, String)> = HashMap::new();
+    let mut forum_ids: Vec<i64> = Vec::with_capacity(forum_rows.len());
+    for r in forum_rows {
+        let fid: i64 = r.try_get("id")?;
+        forum_ids.push(fid);
+        forum_meta.insert(
+            fid,
+            (
+                r.try_get("name").unwrap_or_default(),
+                r.try_get("slug").unwrap_or_default(),
+            ),
+        );
+    }
 
-    let mut out = Vec::new();
-    let mut author_ids = Vec::new();
-    for r in rows {
-        let tid: i64 = r.try_get("id")?;
-        let last_date: String = r.try_get("last_date").unwrap_or_default();
+    // Step 2: scan ONLY the newest 600 posts in accessible forums by PRIMARY KEY DESC (~1ms, zero full-table GROUP BY!).
+    let fph = vec!["?"; forum_ids.len()].join(",");
+    let pdate_expr = db.date_text("date");
+    let mut pq = crate::db::raw_query(format!(
+        "SELECT id, parent_id, {pdate_expr} AS post_date FROM {p_tbl} \
+         WHERE forum_id IN ({fph}) AND date > ? ORDER BY id DESC LIMIT 600"
+    ));
+    for fid in &forum_ids {
+        pq = pq.bind(*fid);
+    }
+    let recent_posts = pq.bind(&cleared).fetch_all(&db.pool).await?;
+
+    // Deduplicate to latest post per unread topic in Rust memory (preserving recency order).
+    let mut candidate_tids: Vec<i64> = Vec::new();
+    let mut latest_by_topic: HashMap<i64, (i64, String)> = HashMap::new();
+    for r in recent_posts {
+        let pid: i64 = r.try_get("id")?;
+        let tid: i64 = r.try_get("parent_id")?;
+        let pdate: String = r.try_get("post_date").unwrap_or_default();
+        if latest_by_topic.contains_key(&tid) {
+            continue;
+        }
         if let Some(read_at) = read_map.get(&tid)
-            && read_at.as_str() >= last_date.as_str()
+            && read_at.as_str() >= pdate.as_str()
         {
             continue;
         }
+        latest_by_topic.insert(tid, (pid, pdate));
+        candidate_tids.push(tid);
+        if candidate_tids.len() >= 50 {
+            break;
+        }
+    }
+    if candidate_tids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Step 3: hydrate those <= 50 unread topics by PRIMARY KEY IN (...).
+    let tph = vec!["?"; candidate_tids.len()].join(",");
+    let mut tq = crate::db::raw_query(format!(
+        "SELECT t.id, t.name, t.slug, t.parent_id, t.author_id, t.views, t.sticky, t.closed, t.approved, \
+                (SELECT COUNT(*) FROM {p_tbl} p WHERE p.parent_id = t.id) AS post_count \
+         FROM {t_tbl} t WHERE t.id IN ({tph}) AND t.approved = 1"
+    ));
+    for tid in &candidate_tids {
+        tq = tq.bind(*tid);
+    }
+    let trows = tq.fetch_all(&db.pool).await?;
+
+    let mut by_id: HashMap<i64, TopicListItem> = HashMap::new();
+    let mut author_ids = Vec::new();
+    let ppp = snapshot.options.posts_per_page.max(1);
+    for r in trows {
+        let tid: i64 = r.try_get("id")?;
+        let fid: i64 = r.try_get("parent_id").unwrap_or(0);
         let aid: i64 = r.try_get("author_id").unwrap_or(0);
         if aid > 0 {
             author_ids.push(aid);
         }
         let post_count: i64 = r.try_get("post_count").unwrap_or(1);
-        let ppp = snapshot.options.posts_per_page.max(1);
-        out.push(TopicListItem {
-            id: tid,
-            name: r.try_get("name").unwrap_or_default(),
-            slug: r.try_get("slug").unwrap_or_default(),
-            forum_id: r.try_get("parent_id").unwrap_or(0),
-            forum_name: r.try_get("forum_name").unwrap_or_default(),
-            forum_slug: r.try_get("forum_slug").unwrap_or_default(),
-            author_id: aid,
-            author_name: "Deleted User".to_owned(),
-            author_slug: aid.to_string(),
-            views: r.try_get("views").unwrap_or(0),
-            sticky: r.try_get("sticky").unwrap_or(0),
-            closed: r.try_get::<i64, _>("closed").unwrap_or(0) != 0,
-            approved: true,
-            answers: (post_count - 1).max(0),
-            pages: ((post_count + ppp - 1) / ppp).max(1),
-            last_post_id: r.try_get("last_post_id").unwrap_or(0),
-            last_post_rel: content::format_relative_time(&last_date),
-            last_post_date: last_date,
-            last_author_name: String::new(),
-            last_author_slug: String::new(),
-        });
+        let (last_post_id, last_date) = latest_by_topic.get(&tid).cloned().unwrap_or_default();
+        let (fname, fslug) = forum_meta.get(&fid).cloned().unwrap_or_default();
+        by_id.insert(
+            tid,
+            TopicListItem {
+                id: tid,
+                name: r.try_get("name").unwrap_or_default(),
+                slug: r.try_get("slug").unwrap_or_default(),
+                forum_id: fid,
+                forum_name: fname,
+                forum_slug: fslug,
+                author_id: aid,
+                author_name: "Deleted User".to_owned(),
+                author_slug: aid.to_string(),
+                views: r.try_get("views").unwrap_or(0),
+                sticky: r.try_get("sticky").unwrap_or(0),
+                closed: r.try_get::<i64, _>("closed").unwrap_or(0) != 0,
+                approved: true,
+                answers: (post_count - 1).max(0),
+                pages: ((post_count + ppp - 1) / ppp).max(1),
+                last_post_id,
+                last_post_rel: content::format_relative_time(&last_date),
+                last_post_date: last_date,
+                last_author_name: String::new(),
+                last_author_slug: String::new(),
+            },
+        );
     }
 
     let umap = load_basic_users(db, &mut author_ids, &u_tbl).await?;
-    for item in &mut out {
-        if let Some((dn, slug)) = umap.get(&item.author_id) {
-            item.author_name = dn.clone();
-            item.author_slug = slug.clone();
+    let mut out = Vec::with_capacity(by_id.len());
+    for tid in candidate_tids {
+        if let Some(mut item) = by_id.remove(&tid) {
+            if let Some((dn, slug)) = umap.get(&item.author_id) {
+                item.author_name = dn.clone();
+                item.author_slug = slug.clone();
+            }
+            out.push(item);
         }
     }
     Ok(out)
