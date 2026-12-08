@@ -294,6 +294,78 @@ if (!class_exists('ApdaBrandChrome')) {
 </aside>
 <?php
         }
+
+        private static function fetch_recent_results_embed() {
+            $cache_key = 'apda_recent_results_embed_v2';
+            $cached = wp_cache_get($cache_key, 'apda');
+            if (is_string($cached) && $cached !== '') {
+                return $cached;
+            }
+            $transient = get_transient($cache_key);
+            if (is_string($transient) && $transient !== '') {
+                wp_cache_set($cache_key, $transient, 'apda', 300);
+                return $transient;
+            }
+
+            $internal_url = defined('APDA_RESULTS_WIDGET_INTERNAL_URL')
+                ? (string) APDA_RESULTS_WIDGET_INTERNAL_URL
+                : 'http://127.0.0.1:9092/core/widgets/recent-results/?embed=1';
+
+            $response = wp_remote_get($internal_url, array(
+                'timeout'   => 1.5,
+                'sslverify' => false,
+                'headers'   => array(
+                    'Host'   => 'results.apda.online',
+                    'Accept' => 'text/html',
+                ),
+            ));
+            if (is_wp_error($response) || (int) wp_remote_retrieve_response_code($response) !== 200) {
+                return '';
+            }
+            $body = trim((string) wp_remote_retrieve_body($response));
+            if ($body === '' || strpos($body, 'apda-rr-widget') === false) {
+                return '';
+            }
+            wp_cache_set($cache_key, $body, 'apda', 300);
+            set_transient($cache_key, $body, 300);
+            return $body;
+        }
+
+        public static function upgrade_recent_results_embed($content) {
+            if (is_admin() || !is_string($content) || stripos($content, 'results.apda.online/core/widgets/recent-results') === false) {
+                return $content;
+            }
+            $pattern = '#<iframe\b[^>]*\bsrc=["\']https?://results\.apda\.online/core/widgets/recent-results/?(?:\?[^"\']*)?["\'][^>]*>.*?</iframe>#is';
+            if (!preg_match($pattern, $content)) {
+                return $content;
+            }
+
+            $fragment = self::fetch_recent_results_embed();
+            if ($fragment !== '') {
+                $replacement = '<div class="apda-rr-embed-host">' . $fragment . '</div>';
+            } else {
+                // Graceful fallback if local standings service is unreachable: eager, auto-resizing, theme-synced iframe.
+                $replacement = '<div class="apda-rr-embed-host">'
+                    . '<iframe class="apda-rr-iframe" src="https://results.apda.online/core/widgets/recent-results/"'
+                    . ' title="Recent APDA Tournament Results" scrolling="no"'
+                    . ' style="width:100%;min-height:360px;border:0;display:block;overflow:hidden;"'
+                    . ' referrerpolicy="no-referrer-when-downgrade"></iframe>'
+                    . '<script>(function(){var f=document.currentScript&&document.currentScript.previousElementSibling;if(!f)return;'
+                    . 'window.addEventListener("message",function(e){if(e.origin==="https://results.apda.online"&&e.data&&e.data.type==="apda:recent-results-height"&&e.data.height>0){f.style.height=Math.ceil(e.data.height)+"px";}});'
+                    . 'function sync(){try{var t=document.documentElement.getAttribute("data-darkmode")==="dark"?"dark":"light";f.contentWindow&&f.contentWindow.postMessage({type:"apda:theme",theme:t},"https://results.apda.online");}catch(e){}}'
+                    . 'f.addEventListener("load",sync);document.addEventListener("apda:themechange",sync);})();</script>'
+                    . '</div>';
+            }
+
+            $updated = preg_replace($pattern, $replacement, $content, 1);
+            if (!is_string($updated)) {
+                return $content;
+            }
+            // Strip empty Gutenberg spacer blocks surrounding the homepage widget embed.
+            $updated = preg_replace('#<div class="wp-block-group[^"]*">\s*</div>#i', '', $updated);
+            $updated = preg_replace('#<p class="wp-block-paragraph">\s*</p>#i', '', $updated);
+            return $updated;
+        }
     }
 }
 
@@ -301,6 +373,9 @@ if (!class_exists('ApdaBrandChrome')) {
 add_filter('show_admin_bar', function ($show) {
     return is_admin() ? $show : false;
 }, 1000);
+
+// 0c. Upgrade the homepage Recent Results iframe into a native server-rendered embed (zero clipping, instant theme sync).
+add_filter('the_content', array('ApdaBrandChrome', 'upgrade_recent_results_embed'), 20);
 
 // 0a. Self-hosted Be Vietnam Pro (400,500,600,700) Latin woff2 preloaded with font-display:block for zero-jitter rendering.
 // (Loaded inline at wp_head priority 1 below — zero external Google Fonts round trips.)
@@ -384,6 +459,13 @@ html[data-darkmode="dark"]{
   padding:0 !important;
   border:0 !important;
   background:transparent !important;
+}
+.apda-rr-embed-host{
+  width:100%;
+  margin:0;
+}
+body.home #primary article .entry-content > .apda-rr-embed-host:first-child{
+  margin-top:0;
 }
 
 /* Unify Forum typography with Be Vietnam Pro (both light & dark) */
