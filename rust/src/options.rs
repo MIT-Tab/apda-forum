@@ -184,6 +184,12 @@ impl SiteSnapshot {
         self.categories.iter().find(|c| c.id == id)
     }
 
+    pub fn apda_members_group(&self) -> Option<&UsergroupMeta> {
+        self.usergroups
+            .values()
+            .find(|ug| ug.slug == "apda-members")
+    }
+
     pub fn login_base_url(&self) -> String {
         match self.login_slug.as_deref() {
             Some(slug) if !slug.is_empty() => format!("{}/{slug}/", self.site_url),
@@ -492,6 +498,7 @@ async fn load_primary_nav_menu(
         };
 
         let url = canonicalize_nav_url(url, site_url);
+        let title = decode_html_entities(&crate::content::strip_slashes(&title));
 
         if title.trim().is_empty() {
             continue;
@@ -566,6 +573,59 @@ pub(crate) fn canonicalize_nav_url(url: String, site_url: &str) -> String {
     } else {
         url
     }
+}
+
+pub(crate) fn decode_html_entities(raw: &str) -> String {
+    if !raw.contains('&') {
+        return raw.to_owned();
+    }
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'&'
+            && let Some(rel_semi) = bytes[i + 1..].iter().position(|&b| b == b';')
+            && rel_semi > 0
+            && rel_semi <= 10
+        {
+            let entity = &raw[i + 1..i + 1 + rel_semi];
+            let decoded = match entity {
+                "amp" => Some("&".to_owned()),
+                "lt" => Some("<".to_owned()),
+                "gt" => Some(">".to_owned()),
+                "quot" => Some("\"".to_owned()),
+                "apos" => Some("'".to_owned()),
+                "nbsp" => Some("\u{00A0}".to_owned()),
+                "ndash" => Some("\u{2013}".to_owned()),
+                "mdash" => Some("\u{2014}".to_owned()),
+                "lsquo" => Some("\u{2018}".to_owned()),
+                "rsquo" => Some("\u{2019}".to_owned()),
+                "ldquo" => Some("\u{201C}".to_owned()),
+                "rdquo" => Some("\u{201D}".to_owned()),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
+                        .map(|c| c.to_string())
+                }
+                _ if entity.starts_with('#') => entity[1..]
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(char::from_u32)
+                    .map(|c| c.to_string()),
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push_str(&ch);
+                i += rel_semi + 2;
+                continue;
+            }
+        }
+        let ch = raw[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 pub fn parse_forum_options(raw: &str) -> Option<ForumOptions> {
@@ -805,6 +865,22 @@ mod tests {
         assert_eq!(
             canonicalize_nav_url("https://apda.online/about/".into(), "https://apda.online"),
             "https://apda.online/about/"
+        );
+    }
+
+    #[test]
+    fn decode_html_entities_handles_wordpress_menu_titles() {
+        assert_eq!(
+            decode_html_entities("Guide to APDA &#038; FAQs"),
+            "Guide to APDA & FAQs"
+        );
+        assert_eq!(
+            decode_html_entities("Guide to APDA &amp; FAQs"),
+            "Guide to APDA & FAQs"
+        );
+        assert_eq!(
+            decode_html_entities("President&#8217;s Note &#x26; Rules"),
+            "President\u{2019}s Note & Rules"
         );
     }
 }

@@ -25,7 +25,7 @@ use crate::{
     permissions, reactions,
 };
 
-const ASSET_VERSION: &str = "4";
+const ASSET_VERSION: &str = "5";
 
 const APDA_NAV_CSS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.css");
 const APDA_NAV_JS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.js");
@@ -156,6 +156,14 @@ pub fn router(state: AppState) -> Router {
             post(dismiss_report_submit),
         )
         .route("/forum/profile/{user_id}/ban", post(toggle_ban_submit))
+        .route(
+            "/forum/permissions/grant/{user_id}",
+            post(grant_permissions_submit),
+        )
+        .route(
+            "/forum/permissions/grant/{user_id}/",
+            post(grant_permissions_submit),
+        )
         // Reactions API
         .route("/forum/api/react", post(react_api))
         .route("/forum/wp-json/asgaros-forum/v1/reaction", post(react_api))
@@ -668,6 +676,8 @@ async fn topic_view(
     let csrf_poll = state.auth.csrf_token(user.as_ref(), "poll");
     let csrf_mod = state.auth.csrf_token(user.as_ref(), "mod");
     let csrf_report = state.auth.csrf_token(user.as_ref(), "report");
+    let csrf_perms = state.auth.csrf_token(user.as_ref(), "perms");
+    let has_apda_members_group = snapshot.apda_members_group().is_some();
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
 
     render_template(
@@ -691,6 +701,8 @@ async fn topic_view(
             csrf_poll => csrf_poll,
             csrf_mod => csrf_mod,
             csrf_report => csrf_report,
+            csrf_perms => csrf_perms,
+            has_apda_members_group => has_apda_members_group,
         },
     )
 }
@@ -1075,6 +1087,7 @@ async fn profile_view(
     profile.results_links = state.results_profiles.lookup(profile.id).await;
 
     let csrf_ban = state.auth.csrf_token(user.as_ref(), "ban");
+    let csrf_perms = state.auth.csrf_token(user.as_ref(), "perms");
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
     render_template(
         "profile.html",
@@ -1095,6 +1108,7 @@ async fn profile_view(
             ],
             profile => profile,
             csrf_ban => csrf_ban,
+            csrf_perms => csrf_perms,
         },
     )
 }
@@ -2046,6 +2060,58 @@ async fn toggle_ban_submit(
     let _ = forum_writes::set_user_ban(&state.db, target_uid, !target.is_banned).await;
     state.auth.invalidate_all_users().await;
     Redirect::to(&format!("/forum/profile/{}/", target.slug)).into_response()
+}
+
+async fn grant_permissions_submit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(target_uid): Path<i64>,
+    Form(form): Form<CsrfOnlyForm>,
+) -> Response {
+    let (snapshot, user) = match resolve_context(&state, &headers).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(u) = user.filter(|u| u.is_site_admin && target_uid > 0 && u.id != target_uid) else {
+        return html_response(
+            StatusCode::FORBIDDEN,
+            "You cannot grant permissions to this user.".to_owned(),
+        );
+    };
+    if !state.auth.verify_csrf(Some(&u), "perms", &form.csrf_token) {
+        return html_response(
+            StatusCode::FORBIDDEN,
+            "You cannot grant permissions to this user.".to_owned(),
+        );
+    }
+    match forum_writes::grant_member_permissions(&state.db, &snapshot, target_uid).await {
+        Ok(group_term_id) => {
+            state.auth.invalidate_all_users().await;
+            state.invalidate_read_caches().await;
+            if state.wp_root.is_some() {
+                forum_writes::invalidate_wp_redis_user_cache(target_uid, group_term_id).await;
+            }
+            let target = format!(
+                "{}/wp-admin/user-edit.php?user_id={target_uid}&updated=1",
+                snapshot.site_url
+            );
+            with_engine_header(
+                (StatusCode::SEE_OTHER, [(header::LOCATION, target)]).into_response(),
+            )
+        }
+        Err(forum_writes::GrantPermissionsError::Denied) => html_response(
+            StatusCode::FORBIDDEN,
+            "You cannot grant permissions to this user.".to_owned(),
+        ),
+        Err(forum_writes::GrantPermissionsError::Unavailable) => html_response(
+            StatusCode::CONFLICT,
+            "The APDA member roles or forum group are unavailable.".to_owned(),
+        ),
+        Err(forum_writes::GrantPermissionsError::Failed) => html_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Could not save all member permissions. You can retry from the topic.".to_owned(),
+        ),
+    }
 }
 
 #[derive(Deserialize)]

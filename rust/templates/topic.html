@@ -79,6 +79,17 @@
       {% if options.enable_avatars %}<img class="af-post-avatar" src="{{ p.author.avatar_url }}" alt="" loading="lazy" width="80" height="80">{% endif %}
       <div>
         <a class="af-author-name" href="/forum/profile/{{ p.author.slug }}/"{% if p.author.usergroups %} style="color:{{ p.author.usergroups[0].color }}"{% endif %}>{{ p.author.name }}</a>
+        {% if current_user and current_user.is_site_admin and p.author.id > 0 %}
+        <div class="apda-perms-row">
+          <a class="apda-edit-permissions" href="{{ site_url }}/wp-admin/user-edit.php?user_id={{ p.author.id }}" target="_blank" rel="noopener">Edit perms</a>
+          {% if has_apda_members_group and p.author.id != current_user.id and not p.author.is_site_admin %}
+          <form class="apda-permissions-form" method="post" action="/forum/permissions/grant/{{ p.author.id }}" target="_blank" rel="noopener">
+            <input type="hidden" name="csrf_token" value="{{ csrf_perms }}">
+            <button class="apda-add-permissions" type="submit">Add perms</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endif %}
         {% if options.enable_reputation and p.author.reputation > 0 %}
         <div class="af-rep-stars" title="Reputation tier {{ p.author.reputation }}/5">{% for _ in range(p.author.reputation) %}&#9733;{% endfor %}</div>
         {% endif %}

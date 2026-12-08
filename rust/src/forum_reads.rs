@@ -864,6 +864,7 @@ pub struct PostAuthorCard {
     pub avatar_url: String,
     pub role_label: String,
     pub is_admin: bool,
+    pub is_site_admin: bool,
     pub is_banned: bool,
     pub is_topic_author: bool,
     pub post_count: i64,
@@ -1133,6 +1134,7 @@ pub async fn load_topic_view(
                 avatar_url: gravatar_url("", 80),
                 role_label: "Guest".to_owned(),
                 is_admin: false,
+                is_site_admin: false,
                 is_banned: false,
                 is_topic_author: false,
                 post_count: 0,
@@ -1252,6 +1254,7 @@ async fn load_author_cards(
                 avatar_url: gravatar_url(&em, 80),
                 role_label: "Member".to_owned(),
                 is_admin: false,
+                is_site_admin: false,
                 is_banned: false,
                 is_topic_author: id == topic_author_id,
                 post_count: 0,
@@ -1323,6 +1326,7 @@ async fn load_author_cards(
                 .unwrap_or(false)
         {
             card.is_admin = true;
+            card.is_site_admin = true;
             card.is_banned = false;
             card.role_label = "Administrator".to_owned();
         }
@@ -2256,6 +2260,8 @@ pub struct ProfileData {
     pub usergroups: Vec<UsergroupBadge>,
     pub results_links: Vec<ResultsDebaterLink>,
     pub can_ban: bool,
+    pub can_edit_perms: bool,
+    pub can_add_perms: bool,
 }
 
 pub async fn load_profile(
@@ -2302,6 +2308,7 @@ pub async fn load_profile(
         avatar_url: gravatar_url(&em, 160),
         role_label: "Member".to_owned(),
         is_admin: false,
+        is_site_admin: false,
         is_banned: false,
         is_topic_author: false,
         post_count: 0,
@@ -2325,6 +2332,10 @@ pub async fn load_profile(
             .await?;
 
     let can_ban = viewer.is_some_and(|v| v.is_forum_admin && v.id != uid && !card.is_admin);
+    let can_edit_perms = viewer.is_some_and(|v| v.is_site_admin);
+    let can_add_perms = viewer.is_some_and(|v| v.is_site_admin && v.id != uid)
+        && !card.is_site_admin
+        && snapshot.apda_members_group().is_some();
 
     Ok(Some(ProfileData {
         id: uid,
@@ -2342,6 +2353,8 @@ pub async fn load_profile(
         usergroups: card.usergroups,
         results_links,
         can_ban,
+        can_edit_perms,
+        can_add_perms,
     }))
 }
 

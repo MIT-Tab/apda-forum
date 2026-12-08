@@ -17,6 +17,15 @@
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <a class="af-btn" href="/forum/history/{{ profile.slug }}/">Post History</a>
+      {% if profile.can_edit_perms %}
+      <a class="af-btn" href="{{ site_url }}/wp-admin/user-edit.php?user_id={{ profile.id }}" target="_blank" rel="noopener">Edit perms</a>
+      {% endif %}
+      {% if profile.can_add_perms %}
+      <form method="post" action="/forum/permissions/grant/{{ profile.id }}" target="_blank" rel="noopener">
+        <input type="hidden" name="csrf_token" value="{{ csrf_perms }}">
+        <button class="af-btn af-btn-primary" type="submit">Add perms</button>
+      </form>
+      {% endif %}
       {% if profile.can_ban %}
       <form method="post" action="/forum/profile/{{ profile.id }}/ban">
         <input type="hidden" name="csrf_token" value="{{ csrf_ban }}">

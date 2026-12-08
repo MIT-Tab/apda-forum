@@ -287,6 +287,11 @@ html[data-darkmode="dark"] .af-badge-sticky{background:#451a03;color:#fde68a}
 html[data-darkmode="dark"] .af-badge-closed{background:#334155;color:#cbd5e1}
 .af-badge-danger{background:rgba(220,38,38,.15);color:var(--apda-danger)}
 .af-ug-tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid currentColor;margin:3px 2px 0 0}
+.apda-perms-row{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin:4px 0 2px}
+.apda-permissions-form{display:inline-block;margin:0}
+a.apda-edit-permissions,button.apda-add-permissions{display:inline-block;padding:2px 6px;border-radius:4px;background:#0073aa;color:#fff !important;font-size:11px;font-weight:600;line-height:1.35;text-decoration:none;border:0;cursor:pointer;font-family:inherit}
+button.apda-add-permissions{background:#2271b1}
+a.apda-edit-permissions:hover,button.apda-add-permissions:hover{background:#045fb0;color:#fff !important;text-decoration:none}
 
 /* Classic Asgaros Topic Posts (.post-element) */
 .post-element{

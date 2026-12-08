@@ -739,6 +739,126 @@ async fn full_write_reactions_poll_upload_and_moderation_lifecycle() {
     assert!(!legacy_edit.contains(r"\'"));
 }
 
+#[tokio::test]
+async fn admin_permission_buttons_render_and_grant_member_roles_and_group() {
+    let (mut state, _tmp) = setup_fixture().await;
+    state.wp_root = None;
+
+    // Register apda-members usergroup, wp_user_roles, and a post by non-admin user 2 in topic 10.
+    raw_query(
+        "INSERT INTO wp_terms (term_id, name, slug) VALUES (55, 'APDA Members', 'apda-members')",
+    )
+    .execute(&state.db.pool)
+    .await
+    .unwrap();
+    raw_query("INSERT INTO wp_term_taxonomy (term_taxonomy_id, term_id, taxonomy, count) VALUES (55, 55, 'asgarosforum-usergroup', 0)")
+        .execute(&state.db.pool)
+        .await
+        .unwrap();
+    raw_query("INSERT INTO wp_options (option_name, option_value) VALUES ('wp_user_roles', ?)")
+        .bind(r#"a:3:{s:13:"administrator";a:0:{}s:10:"subscriber";a:0:{}s:19:"private_side_viewer";a:0:{}}"#)
+        .execute(&state.db.pool)
+        .await
+        .unwrap();
+    raw_query("INSERT INTO wp_forum_posts (id, text, parent_id, date, date_edit, author_id, author_edit, uploads, forum_id) VALUES (550, 'New debater intro', 10, '2026-12-07 13:00:00', '1000-01-01 00:00:00', 2, 0, '', 3)")
+        .execute(&state.db.pool)
+        .await
+        .unwrap();
+    state.snapshot_cache.invalidate_all();
+
+    let router = app(state.clone());
+    let admin_cookie = sso_cookie_for(1, "perm-admin");
+    let debater_cookie = sso_cookie_for(2, "perm-debater");
+
+    // 1. Regular member does NOT see Edit perms / Add perms on topic page.
+    let (st, _, member_html) = send(
+        &router,
+        Request::get("/forum/topic/public-welcome-topic/")
+            .header(header::COOKIE, &debater_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!member_html.contains("apda-add-permissions"));
+    assert!(!member_html.contains("apda-edit-permissions"));
+
+    // 2. Site admin sees Edit perms + Add perms on non-admin author (user 2), not Add perms on self (user 1).
+    let (st, _, admin_html) = send(
+        &router,
+        Request::get("/forum/topic/public-welcome-topic/")
+            .header(header::COOKIE, &admin_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(admin_html.contains("apda-edit-permissions"));
+    assert!(admin_html.contains("/forum/permissions/grant/2"));
+    assert!(!admin_html.contains("/forum/permissions/grant/1"));
+
+    let csrf_perms = extract_form_csrf(&admin_html, "/forum/permissions/grant/2").unwrap();
+
+    // 3. Regular user cannot POST grant endpoint.
+    let (st, _, _) = send(
+        &router,
+        Request::post("/forum/permissions/grant/2")
+            .header(header::COOKIE, &debater_cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("csrf_token={csrf_perms}")))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // 4. Site admin cannot grant bundle to admin account (self or another admin).
+    let (st, _, _) = send(
+        &router,
+        Request::post("/forum/permissions/grant/1")
+            .header(header::COOKIE, &admin_cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("csrf_token={csrf_perms}")))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // 5. Site admin grants permissions to user 2 -> 303 to WP edit user + saves roles & apda-members group idempotently.
+    for _ in 0..2 {
+        let (st, hdrs, _) = send(
+            &router,
+            Request::post("/forum/permissions/grant/2")
+                .header(header::COOKIE, &admin_cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!("csrf_token={csrf_perms}")))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::SEE_OTHER);
+        assert_eq!(
+            hdrs.get(header::LOCATION).unwrap().to_str().unwrap(),
+            "https://apda.online/wp-admin/user-edit.php?user_id=2&updated=1"
+        );
+    }
+
+    let caps: String = sqlx::query_scalar(
+        "SELECT meta_value FROM wp_usermeta WHERE user_id = 2 AND meta_key = 'wp_capabilities'",
+    )
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+    assert!(caps.contains("\"subscriber\""));
+    assert!(caps.contains("\"private_side_viewer\""));
+
+    let grp_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM wp_term_relationships WHERE object_id = 2 AND term_taxonomy_id = 55",
+    )
+    .fetch_one(&state.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(grp_count, 1);
+}
+
 fn extract_input_value(html: &str, name: &str) -> Option<String> {
     let needle = format!("name=\"{name}\" value=\"");
     let start = html.find(&needle)? + needle.len();
