@@ -366,6 +366,66 @@ if (!class_exists('ApdaBrandChrome')) {
             $updated = preg_replace('#<p class="wp-block-paragraph">\s*</p>#i', '', $updated);
             return $updated;
         }
+
+        private static function normalize_anchor_label($html_text) {
+            $plain = html_entity_decode(wp_strip_all_tags((string) $html_text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $plain = preg_replace('/\s+/u', ' ', trim($plain));
+            return function_exists('mb_strtolower') ? mb_strtolower((string) $plain, 'UTF-8') : strtolower((string) $plain);
+        }
+
+        public static function restore_bylaws_heading_anchors($content) {
+            if (is_admin() || !is_string($content) || stripos($content, 'bylaws-toc') === false) {
+                return $content;
+            }
+            $nav_end = stripos($content, '</nav>');
+            if ($nav_end === false) {
+                return $content;
+            }
+            $split_at = $nav_end + 6;
+            $toc      = substr($content, 0, $split_at);
+            $body     = substr($content, $split_at);
+
+            if (!preg_match_all('~<a\b[^>]*\bhref=["\']#([A-Za-z0-9_-]+)["\'][^>]*>(.*?)</a>~is', $toc, $matches, PREG_SET_ORDER)) {
+                return $content;
+            }
+
+            $id_queues = array();
+            foreach ($matches as $m) {
+                $id    = $m[1];
+                $label = self::normalize_anchor_label($m[2]);
+                if ($label === '') {
+                    continue;
+                }
+                if (!isset($id_queues[$label])) {
+                    $id_queues[$label] = array();
+                }
+                $id_queues[$label][] = $id;
+            }
+            if (empty($id_queues)) {
+                return $content;
+            }
+
+            $updated_body = preg_replace_callback(
+                '#<(h[1-6])\b([^>]*)>(.*?)</\1>#is',
+                function ($m) use (&$id_queues) {
+                    $tag   = $m[1];
+                    $attrs = $m[2];
+                    $inner = $m[3];
+                    if (preg_match('/\bid\s*=/i', $attrs)) {
+                        return $m[0];
+                    }
+                    $label = self::normalize_anchor_label($inner);
+                    if ($label === '' || empty($id_queues[$label])) {
+                        return $m[0];
+                    }
+                    $id = array_shift($id_queues[$label]);
+                    return '<' . $tag . ' id="' . esc_attr($id) . '"' . $attrs . '>' . $inner . '</' . $tag . '>';
+                },
+                $body
+            );
+
+            return is_string($updated_body) ? ($toc . $updated_body) : $content;
+        }
     }
 }
 
@@ -376,6 +436,9 @@ add_filter('show_admin_bar', function ($show) {
 
 // 0c. Upgrade the homepage Recent Results iframe into a native server-rendered embed (zero clipping, instant theme sync).
 add_filter('the_content', array('ApdaBrandChrome', 'upgrade_recent_results_embed'), 20);
+
+// 0d. Restore heading id anchors stripped by the WordPress visual editor on pages with .bylaws-toc.
+add_filter('the_content', array('ApdaBrandChrome', 'restore_bylaws_heading_anchors'), 25);
 
 // 0a. Self-hosted Be Vietnam Pro (400,500,600,700) Latin woff2 preloaded with font-display:block for zero-jitter rendering.
 // (Loaded inline at wp_head priority 1 below — zero external Google Fonts round trips.)
@@ -466,6 +529,19 @@ html[data-darkmode="dark"]{
 }
 body.home #primary article .entry-content > .apda-rr-embed-host:first-child{
   margin-top:0;
+}
+#main h1[id],
+#main h2[id],
+#main h3[id]{
+  scroll-margin-top:24px;
+}
+html[data-darkmode="dark"] .bylaws-toc details{
+  background:var(--apda-surface-alt) !important;
+  border-color:var(--apda-line) !important;
+  color:var(--apda-ink) !important;
+}
+html[data-darkmode="dark"] .bylaws-toc summary{
+  color:var(--apda-link) !important;
 }
 
 /* Unify Forum typography with Be Vietnam Pro (both light & dark) */
