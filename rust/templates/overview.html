@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="af-page-head">
+  <div>
+    <h1 class="af-page-title">{{ options.forum_title }}</h1>
+    {% if options.forum_description %}<p class="af-page-sub">{{ options.forum_description }}</p>{% endif %}
+  </div>
+</div>
+
+{% if not overview.categories %}
+<div class="af-card"><div style="padding:20px;color:var(--apda-muted)">There are no forums available to your account yet.</div></div>
+{% endif %}
+
+{% for cat in overview.categories %}
+<section class="af-card" aria-labelledby="cat-{{ cat.id }}">
+  <div class="af-card-head" id="cat-{{ cat.id }}"><span>{{ cat.name }}</span></div>
+  {% for f in cat.forums %}
+  <div class="af-row">
+    <div>
+      <a class="af-forum-title" href="/forum/forum/{{ f.slug }}/">{{ f.name }}</a>
+      {% if f.status == "closed" %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
+      {% if f.status == "private" %}<span class="af-badge">Private</span>{% endif %}
+      {% if f.description %}<p class="af-forum-desc">{{ f.description }}</p>{% endif %}
+      {% if f.subforums %}
+      <div class="af-subforum-pills">
+        {% for sf in f.subforums %}
+        <a class="af-subforum-pill" href="/forum/forum/{{ sf.slug }}/">{{ sf.name }}</a>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    <div class="af-counts">
+      <strong>{{ f.topic_count }}</strong> Topics<br>
+      <strong>{{ f.post_count }}</strong> Posts
+    </div>
+    <div class="af-lastpost">
+      {% if f.last_topic_slug %}
+      <a class="af-lastpost-topic" href="/forum/topic/{{ f.last_topic_slug }}/">{{ f.last_topic_name }}</a>
+      by <a href="/forum/profile/{{ f.last_author_slug }}/">{{ f.last_author_name }}</a> &middot; {{ f.last_post_rel }}
+      {% else %}
+      <span>No posts yet</span>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endfor %}
+
+{% if options.show_statistics %}
+<section class="af-card" aria-label="Forum Statistics">
+  <div class="af-card-head af-card-head-sub"><span>Forum Statistics</span></div>
+  <div class="af-stats-grid">
+    <div><div class="af-stat-num">{{ overview.stats.topics }}</div><div class="af-stat-lbl">Topics</div></div>
+    <div><div class="af-stat-num">{{ overview.stats.posts }}</div><div class="af-stat-lbl">Posts</div></div>
+    <div><div class="af-stat-num">{{ overview.stats.users }}</div><div class="af-stat-lbl">Users</div></div>
+    {% if overview.stats.newest_member_name %}
+    <div><div class="af-stat-num" style="font-size:15px"><a href="/forum/profile/{{ overview.stats.newest_member_slug }}/">{{ overview.stats.newest_member_name }}</a></div><div class="af-stat-lbl">Newest Member</div></div>
+    {% endif %}
+  </div>
+  {% if options.show_who_is_online %}
+  <div class="af-online-bar">
+    <strong>Online ({{ overview.stats.online_count }}):</strong>
+    {% if overview.stats.online_users %}
+      {% for ou in overview.stats.online_users %}{% if not loop.first %}, {% endif %}<a href="/forum/profile/{{ ou.slug }}/">{{ ou.name }}</a>{% endfor %}
+    {% else %}
+      Nobody currently active
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

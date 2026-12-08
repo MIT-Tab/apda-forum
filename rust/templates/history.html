@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="af-page-head">
+  <div>
+    <h1 class="af-page-title">Post History: {{ data.profile.name }}</h1>
+    <p class="af-page-sub">{{ data.profile.post_count }} total posts</p>
+  </div>
+  <a class="af-btn" href="/forum/profile/{{ data.profile.slug }}/">&laquo; Back to Profile</a>
+</div>
+
+<section class="af-card">
+  <div class="af-card-head"><span>Posts</span></div>
+  {% if not data.posts %}
+  <div style="padding:20px;color:var(--apda-muted)">No visible posts by this user.</div>
+  {% endif %}
+  {% for p in data.posts %}
+  <div class="af-row">
+    <div>
+      <a class="af-forum-title" href="/forum/topic/{{ p.topic_slug }}/#postid-{{ p.post_id }}">{{ p.topic_name }}</a>
+      <p class="af-forum-desc">{{ p.excerpt }}</p>
+    </div>
+    <div class="af-counts"><a href="/forum/forum/{{ p.forum_slug }}/">{{ p.forum_name }}</a></div>
+    <div class="af-lastpost" title="{{ p.date_full }}">{{ p.date_rel }}</div>
+  </div>
+  {% endfor %}
+</section>
+
+{% if data.total_pages > 1 %}
+<nav class="af-pagination" aria-label="Pagination">
+  {% if data.page > 1 %}<a class="af-page-link" href="/forum/history/{{ data.profile.slug }}/?part={{ data.page - 1 }}">&laquo; Prev</a>{% endif %}
+  <span class="af-page-link is-active">Page {{ data.page }} of {{ data.total_pages }}</span>
+  {% if data.page < data.total_pages %}<a class="af-page-link" href="/forum/history/{{ data.profile.slug }}/?part={{ data.page + 1 }}">Next &raquo;</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="af-page-head">
+  <h1 class="af-page-title">Search Forum</h1>
+</div>
+
+<section class="af-card">
+  <form class="af-form" method="get" action="/forum/search/" role="search">
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <input type="search" name="keywords" maxlength="200" value="{{ data.filters.keywords }}" placeholder="Search posts and topics…" style="flex:1;min-width:200px;padding:9px 12px;border-radius:8px;border:1px solid var(--apda-border);background:var(--apda-surface-alt);color:var(--apda-text);font:inherit">
+      <button class="af-btn af-btn-primary" type="submit">Search</button>
+    </div>
+    <details{% if data.error or data.filters.search_scope or data.filters.search_author or data.filters.search_exclude or data.filters.search_from or data.filters.search_to or data.filters.search_in or data.filters.search_sort %} open{% endif %}>
+      <summary style="cursor:pointer;font-weight:600;font-size:13.5px">Advanced Filters</summary>
+      <div class="af-filter-grid">
+        <div class="af-field">
+          <label for="f-scope">Location</label>
+          <select id="f-scope" name="search_scope">
+            <option value="">Everywhere</option>
+            <optgroup label="Categories">
+              {% for c in data.categories %}
+              <option value="category:{{ c.id }}"{% if data.filters.search_scope == "category:" ~ c.id %} selected{% endif %}>{{ c.name }}</option>
+              {% endfor %}
+            </optgroup>
+            <optgroup label="Forums">
+              {% for f in data.forums %}
+              <option value="forum:{{ f.id }}"{% if data.filters.search_scope == "forum:" ~ f.id %} selected{% endif %}>{{ f.label }}</option>
+              {% endfor %}
+            </optgroup>
+          </select>
+        </div>
+        <div class="af-field">
+          <label for="f-author">Posted by</label>
+          <input id="f-author" type="text" name="search_author" maxlength="250" value="{{ data.filters.search_author }}" placeholder="Exact display name">
+        </div>
+        <div class="af-field">
+          <label for="f-exclude">Exclude words</label>
+          <input id="f-exclude" type="text" name="search_exclude" maxlength="200" value="{{ data.filters.search_exclude }}">
+        </div>
+        <div class="af-field">
+          <label for="f-from">From date</label>
+          <input id="f-from" type="date" name="search_from" value="{{ data.filters.search_from }}">
+        </div>
+        <div class="af-field">
+          <label for="f-to">Through date</label>
+          <input id="f-to" type="date" name="search_to" value="{{ data.filters.search_to }}">
+        </div>
+        <div class="af-field">
+          <label for="f-in">Search in</label>
+          <select id="f-in" name="search_in">
+            <option value="">Titles and posts</option>
+            <option value="titles"{% if data.filters.search_in == "titles" %} selected{% endif %}>Topic titles only</option>
+          </select>
+        </div>
+        <div class="af-field">
+          <label for="f-sort">Sort by</label>
+          <select id="f-sort" name="search_sort">
+            <option value="">Newest first</option>
+            <option value="oldest"{% if data.filters.search_sort == "oldest" %} selected{% endif %}>Oldest first</option>
+          </select>
+        </div>
+      </div>
+    </details>
+  </form>
+</section>
+
+{% if data.error %}
+<div class="af-alert">{{ data.error }}</div>
+{% endif %}
+
+{% if data.searched and not data.error %}
+<section class="af-card">
+  <div class="af-card-head"><span>Results ({{ data.total }})</span></div>
+  {% if not data.results %}
+  <div style="padding:20px;color:var(--apda-muted)">No matching posts found.</div>
+  {% endif %}
+  {% for r in data.results %}
+  <div class="af-row">
+    <div>
+      <a class="af-forum-title" href="/forum/topic/{{ r.topic_slug }}/#postid-{{ r.post_id }}">{{ r.topic_name }}</a>
+      <p class="af-forum-desc">{{ r.excerpt }}</p>
+    </div>
+    <div class="af-counts"><a href="/forum/forum/{{ r.forum_slug }}/">{{ r.forum_name }}</a></div>
+    <div class="af-lastpost">
+      by <a href="/forum/profile/{{ r.author_slug }}/">{{ r.author_name }}</a><br>{{ r.date_rel }}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+
+{% if data.total_pages > 1 %}
+<nav class="af-pagination" aria-label="Pagination">
+  {% if data.page > 1 %}<a class="af-page-link" href="/forum/search/?{{ query_base }}&part={{ data.page - 1 }}">&laquo; Prev</a>{% endif %}
+  <span class="af-page-link is-active">Page {{ data.page }} of {{ data.total_pages }}</span>
+  {% if data.page < data.total_pages %}<a class="af-page-link" href="/forum/search/?{{ query_base }}&part={{ data.page + 1 }}">Next &raquo;</a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endblock %}

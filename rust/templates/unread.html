@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="af-page-head">
+  <h1 class="af-page-title">Unread Topics</h1>
+  {% if current_user %}
+  <form method="post" action="/forum/markallread/">
+    <input type="hidden" name="csrf_token" value="{{ csrf_read }}">
+    <button class="af-btn" type="submit">Mark All Read</button>
+  </form>
+  {% endif %}
+</div>
+
+<section class="af-card">
+  <div class="af-card-head"><span>Unread ({{ topics | length }})</span></div>
+  {% if not topics %}
+  <div style="padding:20px;color:var(--apda-muted)">You're all caught up — no unread topics!</div>
+  {% endif %}
+  {% for t in topics %}
+  <div class="af-row">
+    <div>
+      <a class="af-forum-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
+      <div class="af-forum-desc">in <a href="/forum/forum/{{ t.forum_slug }}/">{{ t.forum_name }}</a> &middot; started by <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a></div>
+    </div>
+    <div class="af-counts"><strong>{{ t.answers }}</strong> Replies<br><strong>{{ t.views }}</strong> Views</div>
+    <div class="af-lastpost">{{ t.last_post_rel }}</div>
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}

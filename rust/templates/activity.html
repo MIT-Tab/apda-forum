@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="af-page-head">
+  <div>
+    <h1 class="af-page-title">Recent Activity</h1>
+    <p class="af-page-sub">Posts from the last {{ data.activity_days }} days</p>
+  </div>
+</div>
+
+<section class="af-card">
+  <div class="af-card-head"><span>Latest Posts</span></div>
+  {% if not data.items %}
+  <div style="padding:20px;color:var(--apda-muted)">No recent activity in your accessible forums.</div>
+  {% endif %}
+  {% for item in data.items %}
+  <div class="af-row">
+    <div>
+      <a class="af-forum-title" href="/forum/topic/{{ item.topic_slug }}/#postid-{{ item.post_id }}">{{ item.topic_name }}</a>
+      <p class="af-forum-desc">{{ item.excerpt }}</p>
+    </div>
+    <div class="af-counts"><a href="/forum/forum/{{ item.forum_slug }}/">{{ item.forum_name }}</a></div>
+    <div class="af-lastpost">
+      by <a href="/forum/profile/{{ item.author_slug }}/">{{ item.author_name }}</a><br>
+      <span title="{{ item.date_full }}">{{ item.date_rel }}</span>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+
+{% if data.total_pages > 1 %}
+<nav class="af-pagination" aria-label="Pagination">
+  {% if data.page > 1 %}<a class="af-page-link" href="/forum/activity/?part={{ data.page - 1 }}">&laquo; Prev</a>{% endif %}
+  <span class="af-page-link is-active">Page {{ data.page }} of {{ data.total_pages }}</span>
+  {% if data.page < data.total_pages %}<a class="af-page-link" href="/forum/activity/?part={{ data.page + 1 }}">Next &raquo;</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="af-page-head">
+  <div>
+    <h1 class="af-page-title">{{ data.forum.name }}</h1>
+    {% if data.forum.description %}<p class="af-page-sub">{{ data.forum.description }}</p>{% endif %}
+  </div>
+  {% if can_create_topic %}
+  <a class="af-btn af-btn-primary" href="/forum/addtopic/{{ data.forum.id }}/">+ New Topic</a>
+  {% endif %}
+</div>
+
+{% if data.subforums %}
+<section class="af-card" aria-label="Subforums">
+  <div class="af-card-head af-card-head-sub"><span>Subforums</span></div>
+  {% for sf in data.subforums %}
+  <div class="af-row">
+    <div>
+      <a class="af-forum-title" href="/forum/forum/{{ sf.slug }}/">{{ sf.name }}</a>
+      {% if sf.status == "closed" %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
+      {% if sf.description %}<p class="af-forum-desc">{{ sf.description }}</p>{% endif %}
+    </div>
+    <div class="af-counts"><strong>{{ sf.topic_count }}</strong> Topics &middot; <strong>{{ sf.post_count }}</strong> Posts</div>
+    <div class="af-lastpost"></div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if data.sticky_topics %}
+<section class="af-card" aria-label="Sticky Topics">
+  <div class="af-card-head af-card-head-sub"><span>Pinned Topics</span></div>
+  {% for t in data.sticky_topics %}
+  <div class="af-row">
+    <div>
+      <span class="af-badge af-badge-sticky">Pinned</span>
+      {% if t.closed %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
+      <a class="af-forum-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
+      <div class="af-forum-desc">Started by <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a></div>
+    </div>
+    <div class="af-counts"><strong>{{ t.answers }}</strong> Replies<br><strong>{{ t.views }}</strong> Views</div>
+    <div class="af-lastpost">
+      {% if t.last_author_name %}Last by <a href="/forum/profile/{{ t.last_author_slug }}/">{{ t.last_author_name }}</a><br>{{ t.last_post_rel }}{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="af-card" aria-label="Topics">
+  <div class="af-card-head"><span>Topics ({{ data.total_topics }})</span></div>
+  {% if not data.topics %}
+  <div style="padding:20px;color:var(--apda-muted)">No topics in this forum yet.</div>
+  {% endif %}
+  {% for t in data.topics %}
+  <div class="af-row">
+    <div>
+      {% if t.closed %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
+      {% if not t.approved %}<span class="af-badge af-badge-danger">Pending Approval</span>{% endif %}
+      <a class="af-forum-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
+      <div class="af-forum-desc">Started by <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a>{% if t.pages > 1 %} &middot; <a href="/forum/topic/{{ t.slug }}/?part={{ t.pages }}">Page {{ t.pages }}</a>{% endif %}</div>
+    </div>
+    <div class="af-counts"><strong>{{ t.answers }}</strong> Replies<br><strong>{{ t.views }}</strong> Views</div>
+    <div class="af-lastpost">
+      {% if t.last_author_name %}Last by <a href="/forum/profile/{{ t.last_author_slug }}/">{{ t.last_author_name }}</a><br>{{ t.last_post_rel }}{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
+
+{% if data.total_pages > 1 %}
+<nav class="af-pagination" aria-label="Pagination">
+  {% if data.page > 1 %}<a class="af-page-link" href="/forum/forum/{{ data.forum.slug }}/?part={{ data.page - 1 }}">&laquo; Prev</a>{% endif %}
+  <span class="af-page-link is-active">Page {{ data.page }} of {{ data.total_pages }}</span>
+  {% if data.page < data.total_pages %}<a class="af-page-link" href="/forum/forum/{{ data.forum.slug }}/?part={{ data.page + 1 }}">Next &raquo;</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

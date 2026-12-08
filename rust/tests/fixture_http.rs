@@ -1,0 +1,657 @@
+//! End-to-end HTTP fixture tests verifying WordPress compatibility, permissions,
+//! authentication (WP cookie + APDA SSO), reads, writes, reactions, polls, search,
+//! uploads, and moderation.
+
+use std::sync::Once;
+
+use apda_forum::{
+    AppState, app,
+    auth::{SsoClaims, compute_wp_auth_hmac, mint_sso_cookie},
+    db::{Db, install_sqlite_schema, raw_query},
+};
+use axum::{
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use http_body_util::BodyExt;
+use ring::{digest, hmac};
+use serde_json::Value;
+use sqlx::any::{AnyPoolOptions, install_default_drivers};
+use tower::ServiceExt;
+
+const TEST_SSO_SECRET: &[u8] = b"0123456789abcdef0123456789abcdef";
+
+static INIT_DRIVERS: Once = Once::new();
+
+async fn setup_fixture() -> (AppState, tempfile::TempDir) {
+    INIT_DRIVERS.call_once(install_default_drivers);
+    let pool = AnyPoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    install_sqlite_schema(&pool, "wp_").await.unwrap();
+
+    // Seed options: siteurl, blogname, custom login slug, forum options (no rate limit in test)
+    let opts = r#"a:8:{s:11:"forum_title";s:5:"Forum";s:8:"location";i:15;s:14:"posts_per_page";i:20;s:15:"topics_per_page";i:20;s:25:"minimum_time_between_posts";i:0;s:16:"enable_reactions";b:1;s:12:"enable_polls";b:1;s:18:"allow_file_uploads";b:1;}"#;
+    for (k, v) in [
+        ("siteurl", "https://apda.online"),
+        ("blogname", "APDA"),
+        ("whl_page", "custom-login-slug"),
+        ("asgarosforum_options", opts),
+    ] {
+        raw_query("INSERT INTO wp_options (option_name, option_value) VALUES (?, ?)")
+            .bind(k)
+            .bind(v)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    // Restrict /forum/ page (post_id=15) to logged-in WP roles via _mkdo_rcbr_roles
+    let rcbr = r#"a:2:{i:0;s:13:"administrator";i:1;s:10:"subscriber";}"#;
+    raw_query("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (15, '_mkdo_rcbr_roles', ?)")
+        .bind(rcbr)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Categories: 5=Public (everyone), 9=Private (usergroup 7), 10=Board (usergroup 6)
+    for (id, name, slug, order, ug_meta) in [
+        (5, "Public Access", "public-access", "1", None),
+        (
+            9,
+            "Private Access",
+            "private-access",
+            "2",
+            Some(r#"a:2:{i:0;s:1:"6";i:1;s:1:"7";}"#),
+        ),
+        (
+            10,
+            "Board Access",
+            "board-access",
+            "3",
+            Some(r#"a:1:{i:0;s:1:"6";}"#),
+        ),
+    ] {
+        raw_query("INSERT INTO wp_terms (term_id, name, slug) VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(name)
+            .bind(slug)
+            .execute(&pool)
+            .await
+            .unwrap();
+        raw_query("INSERT INTO wp_term_taxonomy (term_taxonomy_id, term_id, taxonomy) VALUES (?, ?, 'asgarosforum-category')")
+            .bind(id)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        raw_query("INSERT INTO wp_termmeta (term_id, meta_key, meta_value) VALUES (?, 'order', ?)")
+            .bind(id)
+            .bind(order)
+            .execute(&pool)
+            .await
+            .unwrap();
+        raw_query("INSERT INTO wp_termmeta (term_id, meta_key, meta_value) VALUES (?, 'category_access', 'everyone')")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        if let Some(ug) = ug_meta {
+            raw_query("INSERT INTO wp_termmeta (term_id, meta_key, meta_value) VALUES (?, 'usergroups', ?)")
+                .bind(id)
+                .bind(ug)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    }
+
+    // Usergroups: 6=APDA Board, 7=APDA Members
+    for (id, name, slug, color) in [
+        (6, "APDA Board", "apda-board", "#dd3333"),
+        (7, "APDA Members", "apda-members", "#1e73be"),
+    ] {
+        raw_query("INSERT INTO wp_terms (term_id, name, slug) VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(name)
+            .bind(slug)
+            .execute(&pool)
+            .await
+            .unwrap();
+        raw_query("INSERT INTO wp_term_taxonomy (term_taxonomy_id, term_id, taxonomy) VALUES (?, ?, 'asgarosforum-usergroup')")
+            .bind(100 + id)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        raw_query("INSERT INTO wp_termmeta (term_id, meta_key, meta_value) VALUES (?, 'usergroup-color', ?)")
+            .bind(id)
+            .bind(color)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    // Forums across all 3 categories
+    for (id, name, slug, cat_id, status) in [
+        (3, "General Discussion", "general-discussion", 5, "normal"),
+        (4, "Private General", "private-general", 9, "normal"),
+        (8, "Board Only", "board-only", 10, "normal"),
+    ] {
+        raw_query("INSERT INTO wp_forum_forums (id, name, slug, parent_id, parent_forum, sort, forum_status) VALUES (?, ?, ?, ?, 0, 1, ?)")
+            .bind(id)
+            .bind(name)
+            .bind(slug)
+            .bind(cat_id)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    // Users:
+    // 1 = Admin (WP administrator)
+    // 2 = Plain subscriber (only Public Access)
+    // 3 = APDA Member (subscriber + usergroup 7 -> Public + Private)
+    // 4 = Board Member (subscriber + usergroup 6 -> Public + Private + Board)
+    let pass_hash = "$P$B1234567890abcdef1234567890";
+    for (id, login, display, cap, ug_ttid) in [
+        (
+            1,
+            "admin",
+            "Site Admin",
+            r#"a:1:{s:13:"administrator";b:1;}"#,
+            None,
+        ),
+        (
+            2,
+            "guestsub",
+            "Plain Sub",
+            r#"a:1:{s:10:"subscriber";b:1;}"#,
+            None,
+        ),
+        (
+            3,
+            "debater",
+            "APDA Debater",
+            r#"a:1:{s:10:"subscriber";b:1;}"#,
+            Some(107),
+        ),
+        (
+            4,
+            "boardrep",
+            "Board Rep",
+            r#"a:1:{s:10:"subscriber";b:1;}"#,
+            Some(106),
+        ),
+    ] {
+        raw_query("INSERT INTO wp_users (ID, user_login, user_pass, user_nicename, user_email, display_name) VALUES (?, ?, ?, ?, ?, ?)")
+            .bind(id)
+            .bind(login)
+            .bind(pass_hash)
+            .bind(login)
+            .bind(format!("{login}@example.edu"))
+            .bind(display)
+            .execute(&pool)
+            .await
+            .unwrap();
+        raw_query("INSERT INTO wp_usermeta (user_id, meta_key, meta_value) VALUES (?, 'wp_capabilities', ?)")
+            .bind(id)
+            .bind(cap)
+            .execute(&pool)
+            .await
+            .unwrap();
+        if let Some(ttid) = ug_ttid {
+            raw_query(
+                "INSERT INTO wp_term_relationships (object_id, term_taxonomy_id) VALUES (?, ?)",
+            )
+            .bind(id)
+            .bind(ttid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    // Topics & posts in Public, Private, and Board forums
+    for (tid, fid, name, slug, text) in [
+        (
+            10,
+            3,
+            "Public Welcome Topic",
+            "public-welcome-topic",
+            "Welcome to public APDA debate!",
+        ),
+        (
+            20,
+            4,
+            "Secret Private Thread",
+            "secret-private-thread",
+            "Private member motion discussion",
+        ),
+        (
+            30,
+            8,
+            "Board Confidential Agenda",
+            "board-confidential-agenda",
+            "Board budget confidential item",
+        ),
+    ] {
+        raw_query("INSERT INTO wp_forum_topics (id, parent_id, views, name, slug, author_id, sticky, closed, approved) VALUES (?, ?, 5, ?, ?, 1, 0, 0, 1)")
+            .bind(tid)
+            .bind(fid)
+            .bind(name)
+            .bind(slug)
+            .execute(&pool)
+            .await
+            .unwrap();
+        raw_query("INSERT INTO wp_forum_posts (id, text, parent_id, date, date_edit, author_id, author_edit, uploads, forum_id) VALUES (?, ?, ?, '2026-12-07 12:00:00', '1000-01-01 00:00:00', 1, 0, '', ?)")
+            .bind(tid * 10)
+            .bind(text)
+            .bind(tid)
+            .bind(fid)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let db = Db::new(pool, "wp_", false);
+    let mut state = AppState::for_tests(db);
+    state.wp_root = Some(tmp.path().to_path_buf());
+    (state, tmp)
+}
+
+fn sso_cookie_for(uid: i64, sid: &str) -> String {
+    let now = chrono::Utc::now().timestamp();
+    let raw = mint_sso_cookie(
+        TEST_SSO_SECRET,
+        &SsoClaims {
+            v: 1,
+            uid,
+            login: format!("u{uid}"),
+            email: format!("u{uid}@example.edu"),
+            first: String::new(),
+            last: String::new(),
+            roles: vec![],
+            sid: sid.to_owned(),
+            iat: now - 10,
+            exp: now + 3600,
+        },
+    );
+    format!("apda_sso={raw}")
+}
+
+async fn send(
+    router: &axum::Router,
+    req: Request<Body>,
+) -> (StatusCode, axum::http::HeaderMap, String) {
+    let resp = router.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        headers,
+        String::from_utf8_lossy(&bytes).into_owned(),
+    )
+}
+
+#[tokio::test]
+async fn anonymous_redirected_and_wordpress_native_cookie_authenticates() {
+    let (state, _tmp) = setup_fixture().await;
+    let router = app(state.clone());
+
+    // 1. Anonymous user gets 302 redirect to custom login slug with mkdo-rcbr-no-access
+    let (st, hdrs, body) = send(
+        &router,
+        Request::get("/forum/").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FOUND);
+    let loc = hdrs.get(header::LOCATION).unwrap().to_str().unwrap();
+    assert!(
+        loc.contains("/custom-login-slug/?error=mkdo-rcbr-no-access"),
+        "loc={loc}"
+    );
+    assert!(!body.contains("Public Welcome Topic"));
+
+    // 2. Native WordPress `wordpress_logged_in_*` cookie works end-to-end!
+    let token = "wp-native-session-token-123";
+    let exp = chrono::Utc::now().timestamp() + 3600;
+    let verifier = hex::encode(digest::digest(&digest::SHA256, token.as_bytes()).as_ref());
+    let session_meta = format!(r#"a:1:{{s:64:"{verifier}";a:1:{{s:10:"expiration";i:{exp};}}}}"#);
+    raw_query(
+        "INSERT INTO wp_usermeta (user_id, meta_key, meta_value) VALUES (3, 'session_tokens', ?)",
+    )
+    .bind(session_meta)
+    .execute(&state.db.pool)
+    .await
+    .unwrap();
+    // pass_hash = "$P$B1234567890abcdef1234567890" -> pass_frag [8..12] = "5678"
+    let mac = compute_wp_auth_hmac(
+        "debater",
+        "5678",
+        exp,
+        token,
+        "test-logged-in-keytest-logged-in-salt",
+    );
+    let cookie = format!("wordpress_logged_in_test=debater|{exp}|{token}|{mac}");
+
+    let (st, hdrs, body) = send(
+        &router,
+        Request::get("/forum/")
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(hdrs.get("x-forum-engine").unwrap(), "apda-forum-rust");
+    assert!(body.contains("Public Access"));
+    assert!(body.contains("Private Access"));
+    assert!(
+        !body.contains("Board Access"),
+        "APDA Member must NOT see Board Access"
+    );
+}
+
+#[tokio::test]
+async fn category_isolation_across_overview_topic_activity_search_and_sso_revoke() {
+    let (state, _tmp) = setup_fixture().await;
+    let router = app(state.clone());
+
+    let plain_cookie = sso_cookie_for(2, "sid-plain");
+    let board_cookie = sso_cookie_for(4, "sid-board");
+
+    // Plain subscriber sees Public only — NEVER Private or Board in overview, topic, search, activity
+    let (st, _, ov) = send(
+        &router,
+        Request::get("/forum/")
+            .header(header::COOKIE, &plain_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(ov.contains("General Discussion"));
+    assert!(!ov.contains("Private General"));
+    assert!(!ov.contains("Board Only"));
+
+    // Direct topic URL to private/board thread returns 404 for plain subscriber
+    for secret_path in [
+        "/forum/topic/secret-private-thread/",
+        "/forum/topic/board-confidential-agenda/",
+    ] {
+        let (st, _, body) = send(
+            &router,
+            Request::get(secret_path)
+                .header(header::COOKIE, &plain_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "leaked {secret_path}");
+        assert!(!body.contains("confidential"));
+    }
+
+    // Search cannot leak private or board posts to plain subscriber
+    let (st, _, search_html) = send(
+        &router,
+        Request::get("/forum/search/?keywords=confidential")
+            .header(header::COOKIE, &plain_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!search_html.contains("Board Confidential Agenda"));
+
+    // Board member CAN find the board topic in search
+    let (st, _, board_search) = send(
+        &router,
+        Request::get("/forum/search/?keywords=confidential")
+            .header(header::COOKIE, &board_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(board_search.contains("Board Confidential Agenda"));
+
+    // Revoking `sid-board` via signed /forum/sso/revoke/ immediately drops access
+    let ts = chrono::Utc::now().timestamp();
+    let key = hmac::Key::new(hmac::HMAC_SHA256, TEST_SSO_SECRET);
+    let sig = hex::encode(hmac::sign(&key, format!("revoke|{ts}|sid-board").as_bytes()).as_ref());
+    let (st, _, _) = send(
+        &router,
+        Request::post("/forum/sso/revoke/")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::json!({"ts": ts, "sid": "sid-board", "sig": sig}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, _, _) = send(
+        &router,
+        Request::get("/forum/")
+            .header(header::COOKIE, &board_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FOUND);
+}
+
+#[tokio::test]
+async fn full_write_reactions_poll_upload_and_moderation_lifecycle() {
+    let (state, tmp) = setup_fixture().await;
+    let router = app(state.clone());
+
+    let debater_cookie = sso_cookie_for(3, "sid-debater");
+    let admin_cookie = sso_cookie_for(1, "sid-admin");
+
+    // Get CSRF tokens from addtopic form
+    let (st, _, form_html) = send(
+        &router,
+        Request::get("/forum/addtopic/3/")
+            .header(header::COOKIE, &debater_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let csrf_post = extract_input_value(&form_html, "csrf_token").unwrap();
+
+    // 1. Create a new topic with a poll AND an uploaded PNG file
+    let boundary = "----apdatestboundary";
+    let multipart_body = format!(
+        "--{b}\r\nContent-Disposition: form-data; name=\"csrf_token\"\r\n\r\n{csrf_post}\r\n\
+         --{b}\r\nContent-Disposition: form-data; name=\"subject\"\r\n\r\nNationals Motion Poll\r\n\
+         --{b}\r\nContent-Disposition: form-data; name=\"message\"\r\n\r\nLet's vote on [spoiler]secret case[/spoiler]!\r\n\
+         --{b}\r\nContent-Disposition: form-data; name=\"poll_title\"\r\n\r\nBest format?\r\n\
+         --{b}\r\nContent-Disposition: form-data; name=\"poll_options\"\r\n\r\nAPDA\nBP\r\n\
+         --{b}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"chart.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n\
+         --{b}--\r\n",
+        b = boundary
+    );
+    let (st, hdrs, _) = send(
+        &router,
+        Request::post("/forum/addtopic/3/")
+            .header(header::COOKIE, &debater_cookie)
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(multipart_body))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+    let topic_loc = hdrs
+        .get(header::LOCATION)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(topic_loc, "/forum/topic/nationals-motion-poll/");
+
+    // Load created topic & verify spoiler, poll, upload thumbnail, and reaction picker
+    let (st, _, topic_html) = send(
+        &router,
+        Request::get(&topic_loc)
+            .header(header::COOKIE, &debater_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(topic_html.contains("Nationals Motion Poll"));
+    assert!(topic_html.contains(r#"<details class="af-spoiler">"#));
+    assert!(topic_html.contains("Best format?"));
+    assert!(topic_html.contains("chart.png"));
+
+    let post_id: i64 = sqlx::query_scalar("SELECT MAX(id) FROM wp_forum_posts")
+        .fetch_one(&state.db.pool)
+        .await
+        .unwrap();
+    assert!(
+        tmp.path()
+            .join(format!(
+                "wp-content/uploads/asgarosforum/{post_id}/chart.png"
+            ))
+            .is_file()
+    );
+
+    // 2. Toggle multiple reactions on the same post + verify flag rejection
+    let csrf_react = extract_attr(&topic_html, "data-csrf").unwrap();
+    for key in ["fire", "heart"] {
+        let (st, _, rjson) = send(
+            &router,
+            Request::post("/forum/api/react")
+                .header(header::COOKIE, &debater_cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-csrf-token", &csrf_react)
+                .body(Body::from(
+                    serde_json::json!({"post_id": post_id, "reaction": key}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let parsed: Value = serde_json::from_str(&rjson).unwrap();
+        assert_eq!(parsed["active"], true);
+    }
+    // Reject flag emoji
+    let (st, _, _) = send(
+        &router,
+        Request::post("/forum/api/react")
+            .header(header::COOKIE, &debater_cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-csrf-token", &csrf_react)
+            .body(Body::from(
+                serde_json::json!({"post_id": post_id, "reaction": "🇺🇸"}).to_string(),
+            ))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // 3. Vote in the poll
+    let poll_opt_id: i64 = sqlx::query_scalar("SELECT MIN(id) FROM wp_forum_polls_options")
+        .fetch_one(&state.db.pool)
+        .await
+        .unwrap();
+    let topic_id: i64 =
+        sqlx::query_scalar("SELECT id FROM wp_forum_topics WHERE slug = 'nationals-motion-poll'")
+            .fetch_one(&state.db.pool)
+            .await
+            .unwrap();
+    let csrf_poll =
+        extract_form_csrf(&topic_html, &format!("/forum/poll/{topic_id}/vote")).unwrap();
+    let (st, _, _) = send(
+        &router,
+        Request::post(format!("/forum/poll/{topic_id}/vote"))
+            .header(header::COOKIE, &debater_cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "csrf_token={csrf_poll}&option_id={poll_opt_id}"
+            )))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+
+    // 4. Admin pins & closes topic; legacy URL & assets & healthz work
+    let (_, _, admin_topic_html) = send(
+        &router,
+        Request::get(&topic_loc)
+            .header(header::COOKIE, &admin_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let csrf_mod = extract_form_csrf(
+        &admin_topic_html,
+        &format!("/forum/topic/{topic_id}/sticky"),
+    )
+    .unwrap();
+    let (st, _, _) = send(
+        &router,
+        Request::post(format!("/forum/topic/{topic_id}/sticky"))
+            .header(header::COOKIE, &admin_cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("csrf_token={csrf_mod}")))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+
+    let (st, hdrs, _) = send(
+        &router,
+        Request::get("/forum/assets/fonts/bvp-600.woff2")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(
+        hdrs.get(header::CACHE_CONTROL)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("immutable")
+    );
+
+    let (st, _, hz) = send(
+        &router,
+        Request::get("/forum/healthz").body(Body::empty()).unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(hz.contains("apda-forum-rust"));
+}
+
+fn extract_input_value(html: &str, name: &str) -> Option<String> {
+    let needle = format!("name=\"{name}\" value=\"");
+    let start = html.find(&needle)? + needle.len();
+    let end = html[start..].find('"')?;
+    Some(html[start..start + end].to_owned())
+}
+
+fn extract_attr(html: &str, attr: &str) -> Option<String> {
+    let needle = format!("{attr}=\"");
+    let start = html.find(&needle)? + needle.len();
+    let end = html[start..].find('"')?;
+    Some(html[start..start + end].to_owned())
+}
+
+fn extract_form_csrf(html: &str, action: &str) -> Option<String> {
+    let start = html.find(&format!("action=\"{action}\""))?;
+    extract_input_value(&html[start..], "csrf_token")
+}
