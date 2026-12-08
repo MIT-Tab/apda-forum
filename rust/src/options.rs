@@ -491,6 +491,8 @@ async fn load_primary_nav_menu(
             format!("{site_url}/")
         };
 
+        let url = canonicalize_nav_url(url, site_url);
+
         if title.trim().is_empty() {
             continue;
         }
@@ -542,6 +544,28 @@ async fn load_primary_nav_menu(
         }
     }
     Ok(top)
+}
+
+const UNIFIED_SCHEDULE_URL: &str = "https://results.apda.online/core/schedules/";
+
+pub(crate) fn canonicalize_nav_url(url: String, site_url: &str) -> String {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let site_lower = site_url.trim().trim_end_matches('/').to_ascii_lowercase();
+    let is_legacy_schedule = lower == "/schedule"
+        || lower == "/schedule/"
+        || lower == "https://apda.online/schedule"
+        || lower == "https://apda.online/schedule/"
+        || lower == "http://apda.online/schedule"
+        || lower == "http://apda.online/schedule/"
+        || (!site_lower.is_empty()
+            && (lower == format!("{site_lower}/schedule")
+                || lower == format!("{site_lower}/schedule/")));
+    if is_legacy_schedule {
+        UNIFIED_SCHEDULE_URL.to_owned()
+    } else {
+        url
+    }
 }
 
 pub fn parse_forum_options(raw: &str) -> Option<ForumOptions> {
@@ -759,4 +783,28 @@ pub fn parse_forum_options(raw: &str) -> Option<ForumOptions> {
     }
 
     Some(o)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonicalize_nav_url_rewrites_legacy_schedule_links() {
+        assert_eq!(
+            canonicalize_nav_url(
+                "https://apda.online/schedule/".into(),
+                "https://apda.online"
+            ),
+            UNIFIED_SCHEDULE_URL
+        );
+        assert_eq!(
+            canonicalize_nav_url("/schedule".into(), "https://apda.online"),
+            UNIFIED_SCHEDULE_URL
+        );
+        assert_eq!(
+            canonicalize_nav_url("https://apda.online/about/".into(), "https://apda.online"),
+            "https://apda.online/about/"
+        );
+    }
 }

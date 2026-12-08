@@ -60,7 +60,7 @@ if (!function_exists('apda_fast_site_try_serve')) {
             '/password', '/lost-password', '/account', '/profile', '/my-profile',
             '/submissions', '/subscriptions', '/captcha', '/mailpoet',
             '/submit-new-blog-post', '/search-users', '/user-blogs',
-            '/all-groups', '/default-user-group', '/users', '/feed',
+            '/all-groups', '/default-user-group', '/users', '/feed', '/schedule',
         );
         $env_slug = getenv('APDA_LOGIN_SLUG');
         if (is_string($env_slug) && trim($env_slug, '/') !== '') {
