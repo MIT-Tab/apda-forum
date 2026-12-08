@@ -303,3 +303,38 @@ class FastBootAssetTests(unittest.TestCase):
         self.assertIn('apda_fast_partial_try_serve', src)
         self.assertIn('maintenance', src)
         self.assertIn('wordpress_logged_in_', src)
+
+    def test_site_edge_sso_brand_and_font_artifacts_exist_without_hardcoded_secrets(self):
+        deploy_dir = ROOT / 'scripts/deploy'
+        expected_files = (
+            'apda-site-perf.php',
+            'apda-fast-site.php',
+            'apda-site-pjax.js',
+            'apda-admin-perf.php',
+            'apda-sso.php',
+            'apda-brand.php',
+            'apda-fonts/bvp-400.woff2',
+            'apda-fonts/bvp-500.woff2',
+            'apda-fonts/bvp-600.woff2',
+            'apda-fonts/bvp-700.woff2',
+        )
+        for rel in expected_files:
+            self.assertTrue((deploy_dir / rel).is_file(), f'missing {rel}')
+
+        sso_src = (deploy_dir / 'apda-sso.php').read_text()
+        self.assertIn('APDA_SSO_SECRET', sso_src)
+        self.assertIn('PHP_INT_MAX', sso_src)
+        self.assertIn('apda_sso', sso_src)
+
+        brand_src = (deploy_dir / 'apda-brand.php').read_text()
+        self.assertIn('apda-unified-nav', brand_src)
+        self.assertIn('bvp-600.woff2', brand_src)
+        self.assertIn('apda_theme', brand_src)
+
+        site_perf_src = (deploy_dir / 'apda-site-perf.php').read_text()
+        self.assertIn('whl_page', site_perf_src)
+        self.assertNotIn('advanced-nocaptcha-recaptcha', site_perf_src)
+
+        tune_src = (deploy_dir / 'tune-server').read_text()
+        for name in ('apda-site-perf.php', 'apda-admin-perf.php', 'apda-sso.php', 'apda-brand.php', 'apda-fast-site.php', 'apda-site-pjax.js'):
+            self.assertIn(name, tune_src)
