@@ -701,6 +701,42 @@ async fn full_write_reactions_poll_upload_and_moderation_lifecycle() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert!(hz.contains("apda-forum-rust"));
+
+    // 5. Legacy WordPress-slashed posts & topic titles render cleanly without backslashes
+    raw_query("INSERT INTO wp_forum_topics (id, parent_id, views, name, slug, author_id, sticky, closed, approved) VALUES (99, 3, 1, ?, 'legacy-slashes-topic', 1, 0, 0, 1)")
+        .bind(r#"APDA\'s \"Legacy\" Thread"#)
+        .execute(&state.db.pool)
+        .await
+        .unwrap();
+    raw_query("INSERT INTO wp_forum_posts (id, text, parent_id, date, date_edit, author_id, author_edit, uploads, forum_id) VALUES (990, ?, 99, '2026-12-07 12:00:00', '1000-01-01 00:00:00', 1, 0, '', 3)")
+        .bind(r#"It\'s a \"great\" <a href=\"https://apda.online\">debate</a>!"#)
+        .execute(&state.db.pool)
+        .await
+        .unwrap();
+
+    let (st, _, legacy_topic) = send(
+        &router,
+        Request::get("/forum/topic/legacy-slashes-topic/")
+            .header(header::COOKIE, &admin_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(legacy_topic.contains(r#"It's a "great" <a href="https://apda.online">debate</a>!"#));
+    assert!(!legacy_topic.contains(r"\'"));
+    assert!(!legacy_topic.contains(r#"\""#));
+
+    let (st, _, legacy_edit) = send(
+        &router,
+        Request::get("/forum/editpost/990/")
+            .header(header::COOKIE, &admin_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!legacy_edit.contains(r"\'"));
 }
 
 fn extract_input_value(html: &str, name: &str) -> Option<String> {

@@ -32,9 +32,39 @@ static HAS_BLOCK_HTML_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)<(?:p|div|blockquote|ul|ol|li|pre|table|h[1-6]|br)\b").unwrap()
 });
 
+/// Unescape WordPress/PHP `addslashes()` sequences (`\'`, `\"`, `\\`, `\0`) matching PHP `stripslashes()`.
+/// Legacy Asgaros Forum posts and topic titles were stored with `wp_magic_quotes()` slashes and
+/// unslashed on every render via PHP `stripslashes()`.
+pub fn strip_slashes(raw: &str) -> String {
+    if !raw.contains('\\') {
+        return raw.to_owned();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                match next {
+                    '\'' | '"' | '\\' => out.push(next),
+                    '0' => {}
+                    other => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                }
+            } else {
+                out.push('\\');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Render stored WordPress post text to safe HTML for display.
 pub fn render_post_html(raw: &str, enable_spoilers: bool, hide_spoilers: bool) -> String {
-    let mut s = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let mut s = strip_slashes(raw).replace("\r\n", "\n").replace('\r', "\n");
 
     // Strip dangerous executable/interactive tags and JS URIs while preserving safe WP HTML.
     s = SCRIPT_STYLE_RE.replace_all(&s, "").into_owned();
@@ -99,7 +129,8 @@ pub fn render_post_html(raw: &str, enable_spoilers: bool, hide_spoilers: bool) -
 
 /// Produce a clean plain-text excerpt for search snippets, activity previews, and quotes.
 pub fn plain_excerpt(raw: &str, max_chars: usize) -> String {
-    let stripped = TAG_STRIP_RE.replace_all(raw, " ");
+    let unslashed = strip_slashes(raw);
+    let stripped = TAG_STRIP_RE.replace_all(&unslashed, " ");
     let collapsed = stripped
         .replace("&nbsp;", " ")
         .replace("&amp;", "&")
@@ -253,6 +284,26 @@ mod tests {
         assert!(!html.contains("javascript:"));
         assert!(html.contains(r#"<details class="af-spoiler">"#));
         assert!(html.contains("Secret"));
+    }
+
+    #[test]
+    fn unescapes_wordpress_magic_quote_slashes() {
+        assert_eq!(
+            strip_slashes(r#"It\'s a \"great\" debate with \\ slash and \alpha"#),
+            r#"It's a "great" debate with \ slash and \alpha"#
+        );
+        let html = render_post_html(
+            r#"Don\'t miss <a href=\"https://apda.online\" onclick=\"evil()\">APDA\'s site</a>!"#,
+            true,
+            false,
+        );
+        assert!(html.contains(r#"Don't miss <a href="https://apda.online">APDA's site</a>!"#));
+        assert!(!html.contains(r"\'"));
+        assert!(!html.contains(r#"\""#));
+        assert!(!html.contains("onclick"));
+
+        let ex = plain_excerpt(r#"It\'s \"quoted\" <b>APDA\'s</b> post"#, 80);
+        assert_eq!(ex, r#"It's "quoted" APDA's post"#);
     }
 
     #[test]

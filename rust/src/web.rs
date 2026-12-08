@@ -1553,12 +1553,14 @@ async fn load_post_meta(
     Some((
         row.try_get("topic_id").ok()?,
         row.try_get("author_id").unwrap_or(0),
-        row.try_get::<Option<String>, _>("text")
-            .ok()
-            .flatten()
-            .unwrap_or_default(),
+        crate::content::strip_slashes(
+            &row.try_get::<Option<String>, _>("text")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+        ),
         row.try_get("post_date").unwrap_or_default(),
-        row.try_get("topic_name").unwrap_or_default(),
+        crate::content::strip_slashes(&row.try_get::<String, _>("topic_name").unwrap_or_default()),
         row.try_get("topic_slug").unwrap_or_default(),
         row.try_get("forum_id").unwrap_or(0),
         row.try_get("first_id").unwrap_or(0),
@@ -1856,7 +1858,9 @@ async fn move_topic_form(
         .into_iter()
         .map(|r| forum_reads::SearchableForum {
             id: r.try_get("id").unwrap_or(0),
-            label: r.try_get("name").unwrap_or_default(),
+            label: crate::content::strip_slashes(
+                &r.try_get::<String, _>("name").unwrap_or_default(),
+            ),
         })
         .collect();
     let csrf = state.auth.csrf_token(Some(&u), "mod");
