@@ -47,7 +47,7 @@
     <div>
       <a class="topic-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
       {% if t.closed %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
-      <div class="forum-description">By <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a></div>
+      <div class="forum-description">By <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a>{% if t.pages > 1 %} &middot; <a href="/forum/topic/{{ t.slug }}/?part={{ t.pages }}">Last page ({{ t.pages }})</a>{% endif %}</div>
       <div class="forum-meta-mobile">{{ t.answers }} Answers &middot; {{ t.views }} Views</div>
     </div>
     <div class="forum-stats"><strong>{{ t.answers }}</strong> Answers<br><strong>{{ t.views }}</strong> Views</div>
@@ -82,11 +82,5 @@
   {% endfor %}
 </section>
 
-{% if data.total_pages > 1 %}
-<nav class="af-pagination" aria-label="Pagination">
-  {% if data.page > 1 %}<a class="af-page-link" href="/forum/forum/{{ data.forum.slug }}/?part={{ data.page - 1 }}">&laquo; Prev</a>{% endif %}
-  <span class="af-page-link is-active">Page {{ data.page }} of {{ data.total_pages }}</span>
-  {% if data.page < data.total_pages %}<a class="af-page-link" href="/forum/forum/{{ data.forum.slug }}/?part={{ data.page + 1 }}">Next &raquo;</a>{% endif %}
-</nav>
-{% endif %}
+{% include "_pagination.html" %}
 {% endblock %}

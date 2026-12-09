@@ -25,7 +25,7 @@ use crate::{
     permissions, reactions,
 };
 
-const ASSET_VERSION: &str = "5";
+const ASSET_VERSION: &str = "6";
 
 const APDA_NAV_CSS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.css");
 const APDA_NAV_JS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.js");
@@ -41,6 +41,10 @@ static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
     env.set_auto_escape_callback(|_| AutoEscape::Html);
     let views: &[(&str, &str)] = &[
         ("base.html", include_str!("../templates/base.html")),
+        (
+            "_pagination.html",
+            include_str!("../templates/_pagination.html"),
+        ),
         ("overview.html", include_str!("../templates/overview.html")),
         ("forum.html", include_str!("../templates/forum.html")),
         ("topic.html", include_str!("../templates/topic.html")),
@@ -67,6 +71,78 @@ static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
 struct Breadcrumb {
     label: String,
     url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+struct PageItem {
+    num: Option<i64>,
+    url: String,
+    active: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Pagination {
+    page: i64,
+    total_pages: i64,
+    first_url: Option<String>,
+    prev_url: Option<String>,
+    next_url: Option<String>,
+    last_url: Option<String>,
+    items: Vec<PageItem>,
+}
+
+impl Pagination {
+    fn new(base_url: &str, page: i64, total_pages: i64) -> Self {
+        let total_pages = total_pages.max(1);
+        let page = page.clamp(1, total_pages);
+        if total_pages <= 1 {
+            return Self {
+                page,
+                total_pages,
+                first_url: None,
+                prev_url: None,
+                next_url: None,
+                last_url: None,
+                items: Vec::new(),
+            };
+        }
+        let sep = if base_url.contains('?') { '&' } else { '?' };
+        let page_url = |p: i64| format!("{base_url}{sep}part={p}");
+        let mut nums = vec![1, total_pages];
+        for p in (page - 2).max(1)..=(page + 2).min(total_pages) {
+            nums.push(p);
+        }
+        nums.sort_unstable();
+        nums.dedup();
+        let mut items = Vec::with_capacity(nums.len() + 2);
+        let mut prev_num: Option<i64> = None;
+        for num in nums {
+            if let Some(prev) = prev_num
+                && num - prev > 1
+            {
+                items.push(PageItem {
+                    num: None,
+                    url: String::new(),
+                    active: false,
+                });
+            }
+            items.push(PageItem {
+                num: Some(num),
+                url: page_url(num),
+                active: num == page,
+            });
+            prev_num = Some(num);
+        }
+        Self {
+            page,
+            total_pages,
+            first_url: (page > 1).then(|| page_url(1)),
+            prev_url: (page > 1).then(|| page_url(page - 1)),
+            next_url: (page < total_pages).then(|| page_url(page + 1)),
+            last_url: (page < total_pages).then(|| page_url(total_pages)),
+            items,
+        }
+    }
 }
 
 pub fn router(state: AppState) -> Router {
@@ -587,6 +663,11 @@ async fn forum_view(
         url: None,
     });
 
+    let pagination = Pagination::new(
+        &format!("/forum/forum/{}/", data.forum.slug),
+        data.page,
+        data.total_pages,
+    );
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
     render_template(
         "forum.html",
@@ -603,6 +684,7 @@ async fn forum_view(
             active_tab => "overview",
             breadcrumbs => breadcrumbs,
             data => data,
+            pagination => pagination,
             can_create_topic => can_create_topic,
         },
     )
@@ -678,6 +760,11 @@ async fn topic_view(
     let csrf_report = state.auth.csrf_token(user.as_ref(), "report");
     let csrf_perms = state.auth.csrf_token(user.as_ref(), "perms");
     let has_apda_members_group = snapshot.apda_members_group().is_some();
+    let pagination = Pagination::new(
+        &format!("/forum/topic/{}/", topic.slug),
+        topic.page,
+        topic.total_pages,
+    );
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
 
     render_template(
@@ -695,6 +782,7 @@ async fn topic_view(
             active_tab => "overview",
             breadcrumbs => breadcrumbs,
             topic => topic,
+            pagination => pagination,
             reaction_palette => reactions::REACTIONS,
             csrf_post => csrf_post,
             csrf_react => csrf_react,
@@ -731,6 +819,7 @@ async fn activity_view(
             );
         }
     };
+    let pagination = Pagination::new("/forum/activity/", data.page, data.total_pages);
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
     render_template(
         "activity.html",
@@ -750,6 +839,7 @@ async fn activity_view(
                 Breadcrumb { label: "Activity".into(), url: None },
             ],
             data => data,
+            pagination => pagination,
         },
     )
 }
@@ -865,6 +955,12 @@ async fn search_view(
         }
     };
 
+    let search_base = if query_base.is_empty() {
+        "/forum/search/".to_owned()
+    } else {
+        format!("/forum/search/?{query_base}")
+    };
+    let pagination = Pagination::new(&search_base, data.page, data.total_pages);
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
     render_template(
         "search.html",
@@ -884,6 +980,7 @@ async fn search_view(
                 Breadcrumb { label: "Search".into(), url: None },
             ],
             data => data,
+            pagination => pagination,
             query_base => query_base,
             posts_toggle_url => posts_toggle_url,
             threads_toggle_url => threads_toggle_url,
@@ -1028,6 +1125,15 @@ async fn members_view(
             }
         }
     };
+    let members_qs = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("filter", &data.filter)
+        .append_pair("search", &data.search)
+        .finish();
+    let pagination = Pagination::new(
+        &format!("/forum/members/?{members_qs}"),
+        data.page,
+        data.total_pages,
+    );
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
     render_template(
         "members.html",
@@ -1047,6 +1153,7 @@ async fn members_view(
                 Breadcrumb { label: "Members".into(), url: None },
             ],
             data => data,
+            pagination => pagination,
         },
     )
 }
@@ -1166,6 +1273,11 @@ async fn history_view(
             );
         }
     };
+    let pagination = Pagination::new(
+        &format!("/forum/history/{}/", data.profile.slug),
+        data.page,
+        data.total_pages,
+    );
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
     render_template(
         "history.html",
@@ -1186,6 +1298,7 @@ async fn history_view(
                 Breadcrumb { label: "Post History".into(), url: None },
             ],
             data => data,
+            pagination => pagination,
         },
     )
 }
@@ -2204,5 +2317,54 @@ async fn react_api(
             Json(json!({ "status": "error", "message": "Reaction update failed." })),
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pagination_includes_first_last_and_ellipses() {
+        let p1 = Pagination::new("/forum/topic/intros/", 1, 93);
+        assert_eq!(p1.first_url, None);
+        assert_eq!(p1.prev_url, None);
+        assert_eq!(p1.next_url.as_deref(), Some("/forum/topic/intros/?part=2"));
+        assert_eq!(p1.last_url.as_deref(), Some("/forum/topic/intros/?part=93"));
+        let nums: Vec<Option<i64>> = p1.items.iter().map(|i| i.num).collect();
+        assert_eq!(nums, vec![Some(1), Some(2), Some(3), None, Some(93)]);
+
+        let mid = Pagination::new("/forum/search/?keywords=apda", 47, 93);
+        assert_eq!(
+            mid.first_url.as_deref(),
+            Some("/forum/search/?keywords=apda&part=1")
+        );
+        assert_eq!(
+            mid.last_url.as_deref(),
+            Some("/forum/search/?keywords=apda&part=93")
+        );
+        let nums: Vec<Option<i64>> = mid.items.iter().map(|i| i.num).collect();
+        assert_eq!(
+            nums,
+            vec![
+                Some(1),
+                None,
+                Some(45),
+                Some(46),
+                Some(47),
+                Some(48),
+                Some(49),
+                None,
+                Some(93)
+            ]
+        );
+
+        let last = Pagination::new("/forum/topic/intros/", 93, 93);
+        assert_eq!(last.next_url, None);
+        assert_eq!(last.last_url, None);
+        assert_eq!(
+            last.first_url.as_deref(),
+            Some("/forum/topic/intros/?part=1")
+        );
     }
 }

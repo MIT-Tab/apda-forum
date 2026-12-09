@@ -37,11 +37,5 @@
   {% endfor %}
 </section>
 
-{% if data.total_pages > 1 %}
-<nav class="af-pagination" aria-label="Pagination">
-  {% if data.page > 1 %}<a class="af-page-link" href="/forum/members/?filter={{ data.filter }}&search={{ data.search }}&part={{ data.page - 1 }}">&laquo; Prev</a>{% endif %}
-  <span class="af-page-link is-active">Page {{ data.page }} of {{ data.total_pages }}</span>
-  {% if data.page < data.total_pages %}<a class="af-page-link" href="/forum/members/?filter={{ data.filter }}&search={{ data.search }}&part={{ data.page + 1 }}">Next &raquo;</a>{% endif %}
-</nav>
-{% endif %}
+{% include "_pagination.html" %}
 {% endblock %}
