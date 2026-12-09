@@ -855,6 +855,29 @@ add_action('wp_footer', function () {
 }, 99);
 
 // 4. Brand the shared WordPress / APDA Account login screen.
+// Keep Really Simple SSL's & WPMasterToolkit's generic login error masking scoped to login only,
+// so registration and password-reset screens display real validation errors and preserve the username input.
+add_action('login_init', function () {
+    $action = isset($_REQUEST['action']) ? strtolower(trim((string) wp_unslash($_REQUEST['action']))) : 'login';
+    if (!in_array($action, array('register', 'rp', 'resetpass'), true)) {
+        return;
+    }
+    remove_filter('login_errors', 'rsssl_no_wp_login_errors', 10);
+    remove_action('login_footer', 'rsssl_clear_username_on_correct_username', 10);
+    global $wp_filter;
+    if (isset($wp_filter['login_errors']) && is_object($wp_filter['login_errors']) && !empty($wp_filter['login_errors']->callbacks)) {
+        foreach ($wp_filter['login_errors']->callbacks as $priority => $callbacks) {
+            foreach ($callbacks as $cb) {
+                $fn = isset($cb['function']) ? $cb['function'] : null;
+                if (is_array($fn) && isset($fn[0]) && is_object($fn[0])
+                    && get_class($fn[0]) === 'WPMastertoolkit_Hide_Login_Errors') {
+                    remove_filter('login_errors', $fn, (int) $priority);
+                }
+            }
+        }
+    }
+}, 20);
+
 add_filter('login_headerurl', function () {
     return ApdaBrandChrome::is_standings_login_redirect()
         ? 'https://results.apda.online/'
