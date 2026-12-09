@@ -24,6 +24,8 @@
   </div>
 </div>
 
+{% include "_pagination.html" %}
+
 {% if topic.poll %}
 <section class="content-container" aria-label="Poll">
   <div class="title-element"><span>Poll: {{ topic.poll.title }}</span><span>{{ topic.poll.total_votes }} vote{% if topic.poll.total_votes != 1 %}s{% endif %}</span></div>
@@ -138,13 +140,7 @@
 </article>
 {% endfor %}
 
-{% if topic.total_pages > 1 %}
-<nav class="af-pagination" aria-label="Pagination">
-  {% if topic.page > 1 %}<a class="af-page-link" href="/forum/topic/{{ topic.slug }}/?part={{ topic.page - 1 }}">&laquo; Prev</a>{% endif %}
-  <span class="af-page-link is-active">Page {{ topic.page }} of {{ topic.total_pages }}</span>
-  {% if topic.page < topic.total_pages %}<a class="af-page-link" href="/forum/topic/{{ topic.slug }}/?part={{ topic.page + 1 }}">Next &raquo;</a>{% endif %}
-</nav>
-{% endif %}
+{% include "_pagination.html" %}
 
 {% if topic.can_reply %}
 <section class="content-container" id="af-reply-box" aria-label="Quick Reply">
