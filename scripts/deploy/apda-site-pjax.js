@@ -29,7 +29,7 @@
         '/password', '/lost-password', '/account', '/profile', '/my-profile',
         '/submissions', '/subscriptions', '/captcha', '/mailpoet',
         '/submit-new-blog-post', '/search-users', '/user-blogs', '/all-groups',
-        '/default-user-group', '/users', '/feed'
+        '/default-user-group', '/users', '/feed', '/schedule'
     ];
     var OPAQUE_LOGIN_RE = /^\/[a-f0-9]{10,}(?:\/|$)/i;
     var FILE_EXT_RE = /\.(pdf|zip|gz|tar|png|jpe?g|gif|webp|svg|ico|css|js|xml|json|txt|csv|docx?|xlsx?|pptx?|mp[34]|mov|ics)$/i;
@@ -137,11 +137,59 @@
     function extractActiveNavHrefs(headerNode) {
         var set = new Set();
         if (!headerNode) return set;
-        headerNode.querySelectorAll('li.current-menu-item > a, li.current_page_item > a').forEach(function (a) {
+        headerNode.querySelectorAll('li.current-menu-item > a, li.current_page_item > a, li.is-current > a').forEach(function (a) {
             var c = canonicalize(a.href);
             if (c) set.add(c);
         });
         return set;
+    }
+
+    function findAdminMenu(headerNode, kind) {
+        if (!headerNode) return null;
+        var marked = headerNode.querySelector('[data-apda-admin-menu="' + kind + '"]');
+        if (marked) return marked;
+        var sel = kind === 'mobile' ? '.apda-dr-sub' : '.apda-dropdown-menu';
+        var nodes = headerNode.querySelectorAll(sel);
+        for (var i = 0; i < nodes.length; i++) {
+            if (nodes[i].querySelector('a[href*="/wp-admin/"]')) return nodes[i];
+        }
+        return null;
+    }
+
+    function extractAdminMenus(headerNode) {
+        if (!headerNode) return null;
+        var desktop = findAdminMenu(headerNode, 'desktop');
+        var mobile = findAdminMenu(headerNode, 'mobile');
+        var authDesktop = headerNode.querySelector('.apda-hdr-auth');
+        var authMobile = headerNode.querySelector('.apda-dr-auth');
+        return {
+            desktop: desktop ? desktop.innerHTML : null,
+            mobile: mobile ? mobile.innerHTML : null,
+            authDesktop: authDesktop ? authDesktop.innerHTML : null,
+            authMobile: authMobile ? authMobile.innerHTML : null
+        };
+    }
+
+    function syncAdminMenus(adminMenus) {
+        if (!adminMenus) return;
+        var h = document.getElementById('masthead');
+        if (!h) return;
+        if (typeof adminMenus.desktop === 'string') {
+            var desktop = findAdminMenu(h, 'desktop');
+            if (desktop) desktop.innerHTML = adminMenus.desktop;
+        }
+        if (typeof adminMenus.mobile === 'string') {
+            var mobile = findAdminMenu(h, 'mobile');
+            if (mobile) mobile.innerHTML = adminMenus.mobile;
+        }
+        if (typeof adminMenus.authDesktop === 'string') {
+            var authDesktop = h.querySelector('.apda-hdr-auth');
+            if (authDesktop) authDesktop.innerHTML = adminMenus.authDesktop;
+        }
+        if (typeof adminMenus.authMobile === 'string') {
+            var authMobile = h.querySelector('.apda-dr-auth');
+            if (authMobile) authMobile.innerHTML = adminMenus.authMobile;
+        }
     }
 
     function captureCurrentToHistory() {
@@ -155,6 +203,7 @@
             title: document.title,
             bodyClass: document.body.className,
             navActiveHrefs: extractActiveNavHrefs(h),
+            adminMenus: extractAdminMenus(h),
             nodesHtml: extractBetweenHeaderAndFooter(p, h, f),
             scrollY: window.scrollY || window.pageYOffset || 0,
             storedAt: Date.now()
@@ -202,6 +251,7 @@
             title: doc.title || document.title,
             bodyClass: doc.body.className || '',
             navActiveHrefs: extractActiveNavHrefs(h),
+            adminMenus: extractAdminMenus(h),
             nodesHtml: nodesHtml,
             template: tpl,
             fetchedAt: Date.now()
@@ -313,7 +363,7 @@
 
         var items = h.querySelectorAll('li.menu-item');
         items.forEach(function (li) {
-            li.classList.remove('current-menu-item', 'current_page_item', 'current-menu-ancestor', 'current-menu-parent', 'current_page_ancestor', 'current_page_parent');
+            li.classList.remove('is-current', 'current-menu-item', 'current_page_item', 'current-menu-ancestor', 'current-menu-parent', 'current_page_ancestor', 'current_page_parent');
         });
 
         items.forEach(function (li) {
@@ -322,7 +372,7 @@
             var c = canonicalize(a.href);
             if (!c) return;
             if ((activeHrefs && activeHrefs.has(c)) || c === targetCanon) {
-                li.classList.add('current-menu-item', 'current_page_item');
+                li.classList.add('is-current', 'current-menu-item', 'current_page_item');
                 var parent = li.parentElement ? li.parentElement.closest('li.menu-item') : null;
                 while (parent) {
                     parent.classList.add('current-menu-ancestor', 'current-menu-parent');
@@ -383,6 +433,7 @@
         }
 
         syncHeaderActiveNav(parsed.navActiveHrefs, targetUrl);
+        syncAdminMenus(parsed.adminMenus);
 
         if (typeof restoreScrollY === 'number') {
             window.scrollTo(0, restoreScrollY);

@@ -227,10 +227,11 @@ if (!class_exists('ApdaBrandChrome')) {
       <?php foreach ($tree as $item):
           $item_path = strtolower(trim((string) wp_parse_url($item['url'], PHP_URL_PATH), '/'));
           $is_curr   = ($item_path !== '' && $item_path === $cur_path);
-          $has_kids  = !empty($item['children']);
-          $flat_kids = $has_kids ? self::flatten_children($item['children'], false) : array();
-          $no_pjax   = !empty($item['noPjax']) ? ' data-no-pjax="1"' : '';
-          $tgt       = !empty($item['target']) ? ' target="' . esc_attr($item['target']) . '"' : '';
+          $has_kids      = !empty($item['children']);
+          $flat_kids     = $has_kids ? self::flatten_children($item['children'], false) : array();
+          $is_admin_menu = !empty($item['isAdminMenu']);
+          $no_pjax       = !empty($item['noPjax']) ? ' data-no-pjax="1"' : '';
+          $tgt           = !empty($item['target']) ? ' target="' . esc_attr($item['target']) . '"' : '';
       ?>
         <li class="menu-item apda-nav-item<?php echo $has_kids ? ' has-dropdown' : ''; ?><?php echo $is_curr ? ' is-current current-menu-item' : ''; ?>">
           <?php if ($has_kids): ?>
@@ -238,7 +239,7 @@ if (!class_exists('ApdaBrandChrome')) {
               <span><?php echo esc_html($item['title']); ?></span>
               <svg class="apda-nav-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
             </a>
-            <div class="apda-dropdown-menu">
+            <div class="apda-dropdown-menu"<?php echo $is_admin_menu ? ' data-apda-admin-menu="desktop"' : ''; ?>>
               <?php foreach ($flat_kids as $sub):
                   $s_nopjax = $sub['noPjax'] ? ' data-no-pjax="1"' : '';
                   $s_tgt    = !empty($sub['target']) ? ' target="' . esc_attr($sub['target']) . '"' : '';
@@ -306,7 +307,7 @@ if (!class_exists('ApdaBrandChrome')) {
             <span><?php echo esc_html($item['title']); ?></span>
             <svg class="apda-dr-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
-          <div class="apda-dr-sub">
+          <div class="apda-dr-sub"<?php echo $is_admin_menu ? ' data-apda-admin-menu="mobile"' : ''; ?>>
             <?php if (!$is_admin_menu && !empty($item['url']) && $item['url'] !== '#'): ?>
               <a class="apda-dr-sublink" href="<?php echo esc_url($item['url']); ?>"><?php echo esc_html($item['title'] . ' Overview'); ?></a>
             <?php endif; ?>

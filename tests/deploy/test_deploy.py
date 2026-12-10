@@ -343,6 +343,13 @@ class FastBootAssetTests(unittest.TestCase):
         self.assertIn('https://results.apda.online/core/schedules/', brand_src)
         self.assertIn('bvp-600.woff2', brand_src)
         self.assertIn('apda_theme', brand_src)
+        self.assertIn('data-apda-admin-menu="desktop"', brand_src)
+        self.assertIn('data-apda-admin-menu="mobile"', brand_src)
+
+        pjax_src = (deploy_dir / 'apda-site-pjax.js').read_text()
+        self.assertIn('extractAdminMenus', pjax_src)
+        self.assertIn('syncAdminMenus', pjax_src)
+        self.assertIn("'/schedule'", pjax_src)
 
         site_perf_src = (deploy_dir / 'apda-site-perf.php').read_text()
         self.assertIn('whl_page', site_perf_src)
