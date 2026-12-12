@@ -217,6 +217,25 @@ pub fn slugify(input: &str) -> String {
     }
 }
 
+/// WordPress stores non-ASCII slugs percent-encoded with lowercase hex
+/// (`sanitize_title` -> `utf8_uri_encode`), e.g. `中国` becomes `%e4%b8%ad%e5%9b%bd`.
+/// Axum's `Path` extractor hands handlers the decoded text, so lookups must also
+/// try this stored form. Returns `None` when the slug is plain ASCII.
+pub fn wp_stored_slug(decoded: &str) -> Option<String> {
+    if decoded.is_ascii() {
+        return None;
+    }
+    let mut out = String::with_capacity(decoded.len() * 3);
+    for b in decoded.bytes() {
+        if b.is_ascii() {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02x}"));
+        }
+    }
+    Some(out)
+}
+
 /// Sanitize an uploaded filename (WordPress `sanitize_file_name` parity, no path traversal).
 pub fn sanitize_upload_filename(raw: &str, allowed_exts: &[String]) -> Option<String> {
     let base = raw.rsplit(['/', '\\']).next()?.trim();
@@ -271,6 +290,19 @@ pub fn reputation_level(post_count: i64, thresholds: [i64; 5]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wp_stored_slug_matches_wordpress_percent_encoding() {
+        assert_eq!(wp_stored_slug("plain-ascii-slug"), None);
+        assert_eq!(
+            wp_stored_slug("gw-fall-proams-2026-中国-🇨🇳").as_deref(),
+            Some("gw-fall-proams-2026-%e4%b8%ad%e5%9b%bd-%f0%9f%87%a8%f0%9f%87%b3")
+        );
+        assert_eq!(
+            wp_stored_slug("mds-spring-2026-απδα").as_deref(),
+            Some("mds-spring-2026-%ce%b1%cf%80%ce%b4%ce%b1")
+        );
+    }
 
     #[test]
     fn sanitizes_xss_and_renders_spoilers() {

@@ -485,9 +485,10 @@ pub async fn find_forum_by_slug_or_id(
     } else {
         crate::db::raw_query(format!(
             "SELECT id, name, parent_id, parent_forum, description, icon, sort, slug, forum_status \
-             FROM {f_tbl} WHERE slug = ? LIMIT 1"
+             FROM {f_tbl} WHERE slug IN (?, ?) LIMIT 1"
         ))
         .bind(slug_or_id)
+        .bind(crate::content::wp_stored_slug(slug_or_id).unwrap_or_else(|| slug_or_id.to_owned()))
         .fetch_optional(&db.pool)
         .await?
     };
@@ -962,9 +963,10 @@ pub async fn load_topic_view(
         crate::db::raw_query(format!(
             "SELECT t.id, t.parent_id, t.views, t.name, t.slug, t.author_id, t.sticky, t.closed, t.approved, \
                     f.name AS forum_name, f.slug AS forum_slug, f.parent_id AS cat_id, f.forum_status \
-             FROM {t_tbl} t INNER JOIN {f_tbl} f ON f.id = t.parent_id WHERE t.slug = ? LIMIT 1"
+             FROM {t_tbl} t INNER JOIN {f_tbl} f ON f.id = t.parent_id WHERE t.slug IN (?, ?) LIMIT 1"
         ))
         .bind(slug_or_id)
+        .bind(crate::content::wp_stored_slug(slug_or_id).unwrap_or_else(|| slug_or_id.to_owned()))
         .fetch_optional(&db.pool)
         .await?
     };

@@ -727,6 +727,32 @@ async fn full_write_reactions_poll_upload_and_moderation_lifecycle() {
     assert!(!legacy_topic.contains(r"\'"));
     assert!(!legacy_topic.contains(r#"\""#));
 
+    // 6. Non-ASCII titles get WordPress percent-encoded slugs; decoded URLs must still resolve
+    raw_query("INSERT INTO wp_forum_topics (id, parent_id, views, name, slug, author_id, sticky, closed, approved) VALUES (98, 3, 1, ?, 'gw-fall-proams-2026-%e4%b8%ad%e5%9b%bd-%f0%9f%87%a8%f0%9f%87%b3', 1, 0, 0, 1)")
+        .bind("GW Fall ProAms 2026: 中国 🇨🇳")
+        .execute(&state.db.pool)
+        .await
+        .unwrap();
+    raw_query("INSERT INTO wp_forum_posts (id, text, parent_id, date, date_edit, author_id, author_edit, uploads, forum_id) VALUES (980, 'Unicode slug topic body', 98, '2026-12-07 12:00:00', '1000-01-01 00:00:00', 1, 0, '', 3)")
+        .execute(&state.db.pool)
+        .await
+        .unwrap();
+    for path in [
+        "/forum/topic/gw-fall-proams-2026-%e4%b8%ad%e5%9b%bd-%f0%9f%87%a8%f0%9f%87%b3/",
+        "/forum/topic/gw-fall-proams-2026-%E4%B8%AD%E5%9B%BD-%F0%9F%87%A8%F0%9F%87%B3/",
+    ] {
+        let (st, _, unicode_topic) = send(
+            &router,
+            Request::get(path)
+                .header(header::COOKIE, &admin_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{path}");
+        assert!(unicode_topic.contains("Unicode slug topic body"), "{path}");
+    }
+
     let (st, _, legacy_edit) = send(
         &router,
         Request::get("/forum/editpost/990/")
