@@ -124,6 +124,8 @@ delete_transient('apda_home_calendar_v1');
 foreach (['css', 'js'] as $ext) {
     forum_assert(str_contains($homepage, 'apda-home.' . $ext . '?ver=' . $original_version . '-testrelease'), 'Homepage assets use the deployed version');
 }
+forum_assert(!str_contains($homepage, 'From the Forum') && !str_contains($homepage, 'asgarosforum-widget') && !str_contains($homepage, 'All topics'), 'Keep forum activity off the homepage');
+forum_assert(str_contains($homepage, 'Upcoming Events') && str_contains($homepage, 'Past results'), 'Keep events and results on the homepage');
 forum_assert(substr_count($homepage, 'class="point"') === 4 && substr_count($homepage, 'class="argument"') === 8, 'Render all four arguments without JavaScript');
 forum_assert(substr_count($homepage, 'class="event"') === 2 && substr_count($homepage, '<time datetime=') === 1, 'Group events on the same dates');
 forum_assert(substr_count($homepage, '<strong>Sample Invitational</strong>') === 1 && str_contains($homepage, '>Save date</a>'), 'Show a tournament once with a calendar action');

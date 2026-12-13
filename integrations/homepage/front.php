@@ -114,21 +114,6 @@ $resources = [
             ?>
             <a class="more" href="https://results.apda.online/core/tournaments/">Past results</a>
         </div>
-        <section class="topics" aria-labelledby="forum-title">
-            <div class="section-title"><h2 id="forum-title">From the Forum</h2></div>
-            <?php
-            $length = static fn() => 100;
-            add_filter('asgarosforum_filter_widget_title_length', $length);
-            the_widget('AsgarosForumRecentTopics_Widget', [
-                'number' => 4, 'show_avatar' => false, 'show_excerpt' => false,
-            ], [
-                'before_widget' => '', 'after_widget' => '',
-                'before_title' => '<span hidden>', 'after_title' => '</span>',
-            ]);
-            remove_filter('asgarosforum_filter_widget_title_length', $length);
-            ?>
-            <a class="more" href="<?php echo esc_url(home_url('/forum/')); ?>">All topics</a>
-        </section>
     </div>
     <section class="join paper">
         <div class="home-width">
