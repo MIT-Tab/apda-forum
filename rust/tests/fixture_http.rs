@@ -894,3 +894,133 @@ fn extract_form_csrf(html: &str, action: &str) -> Option<String> {
     let start = html.find(&format!("action=\"{action}\""))?;
     extract_input_value(&html[start..], "csrf_token")
 }
+
+#[tokio::test]
+async fn read_status_is_per_reader_and_follows_the_latest_reply() {
+    let (state, _tmp) = setup_fixture().await;
+    let pool = &state.db.pool;
+    let reader = sso_cookie_for(2, "reader");
+    let other = sso_cookie_for(3, "other");
+    let router = app(state.clone());
+    let list = "/forum/forum/general-discussion/";
+    let topic = "/forum/topic/public-welcome-topic/";
+    let get = |url: &str, cookie: &str| {
+        send(
+            &router,
+            Request::get(url)
+                .header(header::COOKIE, cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+
+    // Seed one pinned topic and an old timestamp from the previous Rust release.
+    raw_query(
+        "INSERT INTO wp_forum_topics (id,parent_id,name,slug,author_id,sticky,closed,approved)
+               VALUES (11,3,'Tournament registration','registration',1,1,0,1)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    raw_query(
+        "INSERT INTO wp_forum_posts (id,text,parent_id,date,author_id,forum_id)
+               VALUES (101,'Registration opens Monday',11,'2024-06-02 12:00:00',1,3)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    raw_query(
+        "INSERT INTO wp_usermeta (user_id, meta_key, meta_value)
+               VALUES (2,'asgarosforum_unread_topics',?)",
+    )
+    .bind(r#"a:1:{i:11;s:19:"2024-06-03 12:00:00";}"#)
+    .execute(pool)
+    .await
+    .unwrap();
+    let date = (chrono::Utc::now() - chrono::Duration::minutes(3))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    raw_query("UPDATE wp_forum_posts SET date = ? WHERE id = 100")
+        .bind(&date)
+        .execute(pool)
+        .await
+        .unwrap();
+
+    let (st, _, initial) = get(list, &reader).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(initial.contains(r#"class="topic-element topic-sticky is-read""#));
+    assert!(initial.contains(r#"aria-label="Unread""#));
+    assert!(get("/forum/unread/", &reader).await.2.contains(topic));
+    send(
+        &router,
+        Request::get(topic)
+            .header(header::COOKIE, &reader)
+            .header("sec-purpose", "prefetch")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert!(!get(list, &reader).await.2.contains("topic-element is-read"));
+
+    assert_eq!(get(topic, &reader).await.0, StatusCode::OK);
+    let (_, _, after) = get(list, &reader).await;
+    assert!(after.contains("topic-element is-read"));
+    assert!(!after.contains(r#"aria-label="Unread""#));
+    assert!(!get("/forum/unread/", &reader).await.2.contains(topic));
+    assert!(!get(list, &other).await.2.contains("is-read"));
+
+    for page in ["/forum/activity/", "/forum/search/?keywords=Welcome"] {
+        assert!(
+            get(page, &reader).await.2.contains("af-row is-read"),
+            "{page}"
+        );
+        assert!(
+            !get(page, &other).await.2.contains("af-row is-read"),
+            "{page}"
+        );
+    }
+
+    // A reply with the same timestamp but a larger post ID must turn the row blue.
+    raw_query(
+        "INSERT INTO wp_forum_posts (id,text,parent_id,date,author_id,forum_id)
+               VALUES (102,'See you there!',10,?,3,3)",
+    )
+    .bind(&date)
+    .execute(pool)
+    .await
+    .unwrap();
+    state.invalidate_read_caches().await;
+    assert!(!get(list, &reader).await.2.contains("topic-element is-read"));
+    assert!(
+        !get("/forum/search/?keywords=Welcome", &reader)
+            .await
+            .2
+            .contains("af-row is-read")
+    );
+    let (_, _, unread) = get("/forum/unread/", &reader).await;
+    assert!(unread.contains(topic));
+    let token = extract_form_csrf(&unread, "/forum/markallread/").unwrap();
+    let (st, _, _) = send(
+        &router,
+        Request::post("/forum/markallread/")
+            .header(header::COOKIE, &reader)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!("csrf_token={token}")))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+    assert!(get(list, &reader).await.2.contains("topic-element is-read"));
+    assert!(
+        get("/forum/", &reader)
+            .await
+            .2
+            .contains("forum-poster-topic is-read")
+    );
+    assert!(
+        !get("/forum/", &other)
+            .await
+            .2
+            .contains("forum-poster-topic is-read")
+    );
+}

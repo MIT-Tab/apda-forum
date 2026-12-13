@@ -1,6 +1,6 @@
 //! O(1)-query-budget read queries for all APDA Forum views.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use chrono::{Duration, Utc};
 use serde::Serialize;
@@ -933,6 +933,7 @@ pub struct TopicViewData {
     pub total_pages: i64,
     pub total_posts: i64,
     pub first_post_id: i64,
+    pub last_post_id: i64,
     pub can_reply: bool,
     pub can_moderate: bool,
     pub can_delete_topic: bool,
@@ -1026,13 +1027,15 @@ pub async fn load_topic_view(
         .fetch_all(&db.pool)
         .await?;
 
-    let first_post_id: i64 = crate::db::raw_scalar(format!(
-        "SELECT COALESCE(MIN(id), 0) FROM {p_tbl} WHERE parent_id = ?"
+    let bounds = crate::db::raw_query(format!(
+        "SELECT COALESCE(MIN(id), 0) AS first_id, COALESCE(MAX(id), 0) AS last_id FROM {p_tbl} WHERE parent_id = ?"
     ))
     .bind(topic_id)
     .fetch_one(&db.pool)
     .await?;
 
+    let first_post_id = bounds.try_get("first_id")?;
+    let last_post_id = bounds.try_get("last_id")?;
     let mut post_ids = Vec::with_capacity(post_rows.len());
     let mut author_ids = Vec::with_capacity(post_rows.len());
     for r in &post_rows {
@@ -1207,6 +1210,7 @@ pub async fn load_topic_view(
         total_pages,
         total_posts,
         first_post_id,
+        last_post_id,
         can_reply,
         can_moderate,
         can_delete_topic,
@@ -2462,6 +2466,40 @@ pub async fn load_history(
     })
 }
 
+pub async fn latest_replies(
+    db: &Db,
+    mut tids: Vec<i64>,
+) -> Result<Vec<(i64, i64, String)>, sqlx::Error> {
+    tids.sort_unstable();
+    tids.dedup();
+    if tids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let posts = db.table("forum_posts");
+    let ph = vec!["?"; tids.len()].join(",");
+    let date = db.date_text("p.date");
+    let mut query = crate::db::raw_query(format!(
+        "SELECT p.parent_id, p.id, {date} AS post_date FROM {posts} p \
+         INNER JOIN (SELECT MAX(id) AS pid FROM {posts} WHERE parent_id IN ({ph}) GROUP BY parent_id) latest \
+         ON p.id = latest.pid"
+    ));
+    for tid in tids {
+        query = query.bind(tid);
+    }
+    query
+        .fetch_all(&db.pool)
+        .await?
+        .iter()
+        .map(|r| {
+            Ok((
+                r.try_get("parent_id")?,
+                r.try_get("id")?,
+                r.try_get("post_date")?,
+            ))
+        })
+        .collect()
+}
+
 pub async fn load_unread(
     db: &Db,
     snapshot: &SiteSnapshot,
@@ -2471,37 +2509,17 @@ pub async fn load_unread(
     if accessible_cats.is_empty() {
         return Ok(Vec::new());
     }
-    let um_tbl = db.table("usermeta");
-    let mut cleared = (Utc::now() - Duration::days(30))
-        .format("%Y-%m-%d %H:%M:%S")
-        .to_string();
-    let mut read_map: BTreeMap<i64, String> = BTreeMap::new();
-
-    if let Some(u) = user {
-        let rows = crate::db::raw_query(format!(
-            "SELECT meta_key, meta_value FROM {um_tbl} \
-             WHERE user_id = ? AND meta_key IN ('asgarosforum_unread_cleared', 'asgarosforum_unread_topics')"
-        ))
-        .bind(u.id)
-        .fetch_all(&db.pool)
-        .await?;
-        for r in rows {
-            let mk: String = r.try_get("meta_key")?;
-            let mv: String = r.try_get("meta_value").unwrap_or_default();
-            if mk == "asgarosforum_unread_cleared" && !mv.trim().is_empty() {
-                cleared = mv.trim().to_owned();
-            } else if mk == "asgarosforum_unread_topics"
-                && let Some(parsed) = php_serialize::unserialize(&mv)
-                && let Some(entries) = parsed.as_array()
-            {
-                for (k, v) in entries {
-                    if let (Some(tid), Some(dt)) = (k.as_i64(), v.as_str()) {
-                        read_map.insert(tid, dt.to_owned());
-                    }
-                }
-            }
-        }
-    }
+    let markers = match user {
+        Some(u) => crate::read_markers::ReadMarkers::load(db, u.id).await?,
+        None => Default::default(),
+    };
+    let cleared = if markers.cleared.is_empty() {
+        (Utc::now() - Duration::days(30))
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string()
+    } else {
+        markers.cleared.clone()
+    };
 
     let ph = vec!["?"; accessible_cats.len()].join(",");
     let t_tbl = db.table("forum_topics");
@@ -2556,9 +2574,7 @@ pub async fn load_unread(
         if latest_by_topic.contains_key(&tid) {
             continue;
         }
-        if let Some(read_at) = read_map.get(&tid)
-            && read_at.as_str() >= pdate.as_str()
-        {
+        if markers.is_read(tid, pid, &pdate) {
             continue;
         }
         latest_by_topic.insert(tid, (pid, pdate));

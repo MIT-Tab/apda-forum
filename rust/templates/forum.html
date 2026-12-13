@@ -42,8 +42,9 @@
 <section class="content-container" aria-label="Sticky Topics">
   <div class="title-element"><span>Sticky Topics</span></div>
   {% for t in data.sticky_topics %}
-  <div class="topic-element topic-sticky">
-    <div class="forum-status-icon topic-status-icon{% if t.closed %} is-closed{% endif %}">{{ topic_icon(t.sticky, t.closed) }}</div>
+  {% set read = t.id in read_topics %}
+  <div class="topic-element topic-sticky{% if read %} is-read{% endif %}">
+    <div class="forum-status-icon topic-status-icon" role="img" aria-label="{{ 'Read' if read else 'Unread' }}">{{ topic_icon(t.sticky, t.closed) }}</div>
     <div>
       <a class="topic-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
       {% if t.closed %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
@@ -65,8 +66,9 @@
   <div style="padding:20px;color:var(--apda-muted)">No topics in this forum yet.</div>
   {% endif %}
   {% for t in data.topics %}
-  <div class="topic-element">
-    <div class="forum-status-icon topic-status-icon{% if t.closed %} is-closed{% endif %}">{{ topic_icon(t.sticky, t.closed) }}</div>
+  {% set read = t.id in read_topics %}
+  <div class="topic-element{% if read %} is-read{% endif %}">
+    <div class="forum-status-icon topic-status-icon" role="img" aria-label="{{ 'Read' if read else 'Unread' }}">{{ topic_icon(t.sticky, t.closed) }}</div>
     <div>
       {% if t.closed %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
       {% if not t.approved %}<span class="af-badge af-badge-danger">Unapproved</span>{% endif %}

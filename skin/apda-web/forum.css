@@ -1,3 +1,31 @@
+/* BlogHash paints both the title band and a blurred accent behind the board. */
+body.asgaros-forum #masthead .page-header {
+  background: var(--apda-bg, #fff);
+}
+body.asgaros-forum .bloghash-glassmorphism {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* Remove the theme's container and article gutters, leaving post padding intact. */
+  body.asgaros-forum #main > .bloghash-container,
+  body.asgaros-forum #primary,
+  body.asgaros-forum #content,
+  body.asgaros-forum #content > article.page,
+  body.asgaros-forum .entry-content.bloghash-entry,
+  body.asgaros-forum #af-wrapper {
+    width: 100%;
+    max-width: none;
+    margin-inline: 0;
+    padding-inline: 0;
+  }
+  body.asgaros-forum #content > article.page {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
 /* Keep the existing board and topic layouts. Use the league type for page
    titles and a quieter version of the header blue for section bars. */
 body.asgaros-forum #af-wrapper {
@@ -25,4 +53,22 @@ body.asgaros-forum #af-wrapper :is(.content-container, #statistics-body) {
 }
 body.asgaros-forum #af-wrapper :is(.post, .post-element, .topic-post, #statistics-online-users) {
   border-radius: 7px !important;
+}
+
+/* Asgaros puts read status on the icon immediately before the title. */
+body.asgaros-forum #af-wrapper {
+  --thread-read: #61666d;
+  --thread-unread: #045fb0;
+}
+html[data-darkmode="dark"] body.asgaros-forum #af-wrapper {
+  --thread-read: #a6abb2;
+  --thread-unread: #8bc4ff;
+}
+#main #af-wrapper :is(.topic-status, .forum-status).read,
+#main #af-wrapper .topic-status.read + .topic-name > a {
+  color: var(--thread-read) !important;
+}
+#main #af-wrapper :is(.topic-status, .forum-status).unread,
+#main #af-wrapper .topic-status.unread + .topic-name > a {
+  color: var(--thread-unread) !important;
 }
