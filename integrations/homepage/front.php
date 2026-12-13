@@ -38,7 +38,7 @@ $resources = [
             </svg>
         </button>
         <div class="home-width">
-            <h1>American Parliamentary<br> Debate Association</h1>
+            <h1><span>American Parliamentary</span> Debate Association</h1>
             <div class="intro-links">
                 <a href="<?php echo esc_url(home_url('/for-novices/')); ?>">How debate works <span aria-hidden="true">→</span></a>
                 <a href="<?php echo esc_url(home_url('/about/contacts/')); ?>">Find a team <span aria-hidden="true">→</span></a>

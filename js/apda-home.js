@@ -49,7 +49,7 @@
         const baseline = h * (narrow ? .65 : .57);
         const phase = elapsed * Math.PI / 4000;
         const scale = h / 360;
-        ctx.globalCompositeOperation = dark ? 'lighter' : 'source-over';
+        ctx.globalCompositeOperation = dark ? 'lighter' : 'screen';
 
         profiles.forEach((profile, side) => {
             ctx.save();
@@ -57,8 +57,8 @@
                 ctx.translate(w, 0);
                 ctx.scale(-1, 1);
             }
-            const accent = side ? '#ee492c' : '#016ad0';
-            const ink = dark ? (side ? '#fc9453' : '#418bff') : '#071d36';
+            const accent = side ? '#ffab61' : '#7bd6ff';
+            const ink = side ? '#ffb776' : '#62beff';
             const spacing = Math.max(6, mouth / 55);
             const count = Math.ceil(mouth / spacing) + 4;
             for (let i = 0; i < count; i++) {
@@ -93,7 +93,7 @@
                 }
                 ctx.strokeStyle = highlight ? accent : ink;
                 ctx.lineWidth = highlight ? (narrow ? 2.2 : 3.5) : 1;
-                ctx.globalAlpha = highlight ? 1 : (dark ? .48 : .63);
+                ctx.globalAlpha = highlight ? 1 : (dark ? .45 : .6);
                 ctx.stroke();
             }
             ctx.restore();
