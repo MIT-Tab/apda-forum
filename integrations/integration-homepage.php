@@ -20,6 +20,13 @@ function front_template($template) {
     return __DIR__ . '/homepage/front.php';
 }
 
+// Let BlogHash omit the widget area and allocate the full column to the forum.
+function forum_sidebar_position($position) {
+    global $asgarosforum;
+    return class_exists('ApdaBrandChrome') && $asgarosforum->executePlugin ? 'no-sidebar' : $position;
+}
+add_filter('bloghash_sidebar_position', __NAMESPACE__ . '\\forum_sidebar_position');
+
 // The league header is also used on the forum and regular WordPress pages.
 // The shared MU plugin emits its baseline header CSS at wp_head priority 999.
 function print_league_styles(): void {

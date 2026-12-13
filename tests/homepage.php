@@ -4,6 +4,13 @@ use function APDA\Homepage\{calendar_events, calendar_link, event_dates, front_t
 require_once dirname(__DIR__) . '/integrations/homepage/schedule.php';
 require_once dirname(__DIR__) . '/scripts/deploy/apda-brand.php';
 
+$was_forum = $GLOBALS['asgarosforum']->executePlugin;
+$GLOBALS['asgarosforum']->executePlugin = true;
+forum_assert(apply_filters('bloghash_sidebar_position', 'right') === 'no-sidebar', 'Remove BlogHash widgets on the forum');
+$GLOBALS['asgarosforum']->executePlugin = false;
+forum_assert(apply_filters('bloghash_sidebar_position', 'right') === 'right', 'Keep other pages’ sidebar settings');
+$GLOBALS['asgarosforum']->executePlugin = $was_forum;
+
 $feed = <<<'ICS'
 BEGIN:VCALENDAR
 BEGIN:VEVENT
