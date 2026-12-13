@@ -1,0 +1,213 @@
+body.apda-front {
+    --ink: var(--apda-ink, #16202a);
+    --muted: var(--apda-muted, #526478);
+    --blue: var(--apda-link, #045fb0);
+    --line: var(--apda-line, #d8e1ec);
+    --wash: var(--apda-surface-alt, #f2f7fc);
+    margin: 0;
+    padding: 0;
+    background: white;
+    color: var(--ink);
+    font: 16px/1.5 var(--apda-font);
+}
+.apda-front *, .apda-front *::before, .apda-front *::after { box-sizing: border-box; }
+#apda-home [hidden] { display: none !important; }
+.apda-front .home-skip { position: absolute; top: -100px; left: 8px; padding: 10px; background: white; color: #045fb0; }
+.apda-front .home-skip:focus { top: 6px; z-index: 100055; }
+.apda-front .home-width { width: min(90%, 1280px); margin-inline: auto; }
+#apda-home { margin: 0; padding: 0; max-width: none; }
+#apda-home :is(h1,h2,h3,p,ul) { margin: 0; padding: 0; font-family: inherit; color: inherit; }
+#apda-home a, .apda-front .home-footer a {
+    color: var(--blue);
+    font-weight: 600;
+    text-decoration: none;
+    text-underline-offset: .22em;
+}
+#apda-home a:hover, .apda-front .home-footer a:hover { text-decoration: underline; }
+#apda-home :is(a,button):focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+#apda-home h2 { font-size: 22px; font-weight: 700; line-height: 1.25; letter-spacing: -.035em; }
+
+#apda-home .exchange {
+    position: relative;
+    background: #f8f7f1;
+    color: #091e38;
+    text-align: center;
+}
+html[data-darkmode="dark"] #apda-home .exchange { background: #040f21; }
+#apda-home canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#apda-home .exchange .home-width {
+    position: relative;
+    width: 62%;
+    min-height: clamp(300px, 28vw, 450px);
+    padding-block: clamp(40px, 4vw, 68px) 120px;
+}
+#apda-home .exchange h1 {
+    font-size: clamp(30px, 4.25vw, 72px);
+    font-weight: 700;
+    letter-spacing: -.055em;
+    line-height: 1.07;
+    text-wrap: balance;
+}
+#apda-home .intro-links { display: flex; justify-content: center; gap: 26px; margin-top: clamp(14px, 1.65vw, 28px); }
+#apda-home .intro-links a { font-size: inherit; padding-block: 6px; }
+#apda-home .motion-toggle {
+    position: absolute;
+    bottom: 4px;
+    right: 8px;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    cursor: pointer;
+    color: var(--ink);
+    background: #f8f7f1;
+    box-shadow: none;
+    border: none;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+}
+html[data-darkmode="dark"] #apda-home .motion-toggle { background: #040f21; }
+#apda-home .motion-toggle:hover { color: var(--blue); }
+.motion-toggle:not(.paused) path:last-child, .motion-toggle.paused path:first-child { display: none; }
+
+#resources { border-bottom: 1px solid var(--line); background: var(--wash); }
+#resources .home-width { display: flex; justify-content: space-between; flex-wrap: wrap; }
+#apda-home #resources a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 76px;
+    font-size: 15px;
+    color: var(--ink);
+    white-space: nowrap;
+}
+#resources svg { color: var(--blue); }
+
+#apda-home .bulletin {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr .87fr;
+    gap: clamp(24px, 3vw, 48px);
+    padding-block: 32px 40px;
+    font-size: 15px;
+}
+#apda-home .bulletin > * { min-width: 0; overflow-wrap: anywhere; }
+#apda-home :is(.section-title,.apda-rr-head) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 54px;
+    border-bottom: 2px solid var(--blue);
+    padding: 0 0 8px;
+    gap: 4px;
+}
+#apda-home .event-controls { display: flex; }
+#apda-home .event-controls button {
+    background: transparent;
+    border: 0;
+    color: var(--blue);
+    font: 500 21px/1 var(--apda-font);
+    padding: 0;
+    width: 40px;
+    height: 40px;
+    cursor: pointer;
+    box-shadow: none;
+}
+#apda-home .event-controls button:disabled { opacity: .35; cursor: default; }
+#apda-home .event-controls button:hover:enabled { background: var(--wash); }
+#events li, #apda-home .widget-element {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 13px 0;
+    gap: 12px;
+    min-height: 76px;
+    border-bottom: 1px solid var(--line);
+}
+#events time { flex: 0 0 78px; color: var(--blue); font-weight: 600; font-size: 14px; }
+#events strong, #apda-home .post-link { display: block; font-weight: 600; line-height: 1.4; }
+#events small, #apda-home :is(.post-author,.post-date) { font-size: 13px; color: var(--muted); }
+#events a { margin-left: auto; white-space: nowrap; font-size: 14px; }
+#events p { padding-top: 20px; }
+#apda-home .more { display: inline-block; padding: 16px 0 6px; font-size: 14px; }
+#apda-home .asgarosforum-widget { font: inherit; }
+#apda-home .widget-content :is(.post-date,.post-author) { display: inline; font-style: normal; }
+#apda-home .widget-content { margin: 0; padding: 0; width: 100%; }
+#apda-home .post-link a { color: var(--ink); }
+#apda-home .post-date::before { content: " · "; }
+#apda-home .post-author a { color: inherit !important; }
+
+/* Keep the live results widget's markup and links. Fit it to one column. */
+#apda-home .apda-rr-name { font-size: 17px; }
+#apda-home :is(.apda-rr-school,.apda-rr-speakers-head,.apda-rr-date,.apda-rr-kicker,.apda-rr-place,.apda-rr-teams) { font-size: 13px; }
+#apda-home .apda-rr-card { padding: 0; border: 0; background: none; }
+#apda-home .apda-rr-cards { margin-top: 0; }
+#apda-home .apda-rr-card-top { padding-block: 14px; gap: 6px; }
+#apda-home .apda-rr-pill { border: 0; padding: 6px 0; border-radius: 0; font-size: 13px; }
+#apda-home .apda-rr-pill:hover { background: none; text-decoration: underline !important; }
+#apda-home .apda-rr-finals { gap: 18px; padding-block: 14px; }
+#apda-home .apda-rr-speakers { grid-template-columns: 1fr; gap: 12px; }
+#apda-home .apda-rr-speaker-body { flex: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+#apda-home .apda-rr-speaker-body .apda-rr-school { text-align: right; }
+#apda-home .apda-rr-speakers-head { margin-bottom: 12px; }
+#apda-home .apda-rr-person { font-size: 15px; }
+#apda-home .apda-rr-iframe { width: 100%; border: none; }
+
+#apda-home .join { background: var(--wash); padding: 38px 0; }
+#apda-home .join .home-width { display: grid; grid-template-columns: 1fr 1fr; gap: 7%; }
+#apda-home .join p { margin: 10px 0 14px; line-height: 1.6; }
+.apda-front .home-footer { display: flex; flex-wrap: wrap; gap: 14px 24px; padding: 28px 0; font-size: 14px; color: var(--muted); }
+.apda-front .home-footer span { margin-right: auto; }
+
+
+@media (max-width: 1160px) {
+    #apda-home #resources a { flex-direction: column; gap: 5px; font-size: 14px; min-height: 82px; }
+    #apda-home .bulletin { grid-template-columns: 1fr 1fr; }
+    #apda-home .topics { grid-column: 1 / -1; }
+    #apda-home .topics .asgarosforum-widget { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+}
+@media (max-width: 800px) {
+    #apda-home .intro-links { font-size: 14px; gap: 16px; }
+    #apda-home #resources a { flex: 1 0 25%; min-height: 70px; }
+    #apda-home .join .home-width { gap: 24px; }
+}
+@media (max-width: 700px) {
+    #apda-home .bulletin, #apda-home .join .home-width, #apda-home .topics .asgarosforum-widget { grid-template-columns: 1fr; }
+    #apda-home .bulletin { padding-block: 18px 30px; }
+    #apda-home .join { padding-block: 28px; }
+    #apda-home .join p { font-size: 15px; }
+    .apda-front .home-footer span { width: 100%; }
+}
+@media (max-width: 580px) {
+    #apda-home .exchange .home-width { width: 72%; min-height: 275px; padding-block: 30px 105px; }
+    #apda-home .exchange h1 { font-size: 7vw; }
+    #apda-home .intro-links { gap: 14px; font-size: clamp(12px, 3.4vw, 15px); margin-top: 10px; }
+    #apda-home .intro-links span { display: none; }
+    #apda-home .motion-toggle { right: 0; bottom: 0; width: 34px; height: 34px; }
+    #apda-home .intro-links a { padding-block: 7px; }
+    #apda-home #resources a { white-space: normal; text-align: center; font-size: 13px; line-height: 1.25; padding: 10px 1px 5px; text-wrap: balance; justify-content: flex-start; }
+    #resources svg { width: 21px; height: 21px; }
+    #apda-home h2 { font-size: 20px; }
+}
+/* The crest already links home. Make room for sign-in on small phones. */
+@media (max-width: 410px) {
+    .apda-front #masthead .apda-pillar-link[aria-current] { display: none; }
+    .apda-front #masthead .apda-pillar-link { padding-inline: 4px; }
+    .apda-front #masthead .apda-hdr-btn { padding-inline: 7px; }
+    .apda-front #masthead .apda-hdr-right { gap: 4px; }
+}
+@media (max-width: 355px) {
+    .apda-front #masthead .apda-unified-nav { padding-inline: 4px !important; gap: 2px; }
+    .apda-front #masthead .apda-nav-left { gap: 2px; }
+}
+/* The full menu and search collide at intermediate widths. Reuse APDA's drawer. */
+@media (min-width: 992px) and (max-width: 1210px) {
+    .apda-front #masthead .apda-nav-toggler { display: inline-flex; }
+    .apda-front #masthead .apda-desktop-nav, .apda-front #masthead .apda-nav-sep { display: none; }
+    .apda-front #masthead #apda-mobile-drawer.is-open { display: flex !important; }
+    .apda-front #masthead #apda-mobile-backdrop.is-open { display: block !important; }
+}
+@media (max-width: 1440px) {
+    .apda-front #masthead .apda-hdr-username { display: none; }
+    .apda-front #masthead .apda-nav-link { padding-inline: 6px; }
+}
