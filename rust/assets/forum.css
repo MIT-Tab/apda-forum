@@ -302,6 +302,7 @@ html[data-darkmode="dark"] .af-group-color{
   border:1px solid var(--apda-border);
   scroll-margin-top:65px;
 }
+.post-element:has(+ .post-element){border-bottom:0}
 .post-element + .post-element{border-top:0}
 .post-element:last-of-type{margin-bottom:14px}
 .post-author{
@@ -364,7 +365,7 @@ a.apda-edit-permissions,button.apda-add-permissions{min-height:26px}
   align-items:center;
   gap:2px 12px;
   margin:0 16px;
-  padding:0 0 8px;
+  padding-bottom:16px;
 }
 .post-footer:not(:has(button,a)){display:none}
 .af-reactions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
