@@ -16,6 +16,7 @@ SUMMARY:Winter Invit
  ational
 DTSTART;VALUE=DATE:20261227
 DTEND;VALUE=DATE:20270105
+URL:https://results.apda.online/core/tournaments/123
 DESCRIPTION:Format: BP\, Online\nInvite: https://example.org/invite
 END:VEVENT
 BEGIN:VEVENT
@@ -33,6 +34,11 @@ forum_assert(event_dates($entries[0]) === 'Dec 27 – Jan 4', 'Exclusive end
 forum_assert(event_dates($entries[1]) === 'Jan 8', 'Single day');
 forum_assert(event_dates(['start' => '20270108', 'end' => '20270110']) === 'Jan 8–9', 'Weekend dates');
 
+forum_assert($entries[0]['tournament'] === 'https://results.apda.online/core/tournaments/123', 'Retain both links on a matched event');
+foreach (['https://example.org/only-invite', 'https://results.apda.online/core/schedules/?season=2026', 'javascript:alert(1)'] as $url) {
+    $only = calendar_events("BEGIN:VEVENT\nSUMMARY:Example\nDTSTART;VALUE=DATE:20270108\nDTEND;VALUE=DATE:20270109\nURL:$url\nEND:VEVENT")[0];
+    forum_assert($only['tournament'] === '' && $only['invite'] === ($url === 'https://example.org/only-invite' ? $url : ''), 'Link invite-only events and ignore generic or invalid URLs');
+}
 parse_str(parse_url(calendar_link($entries[0]), PHP_URL_QUERY), $params);
 forum_assert($params['dates'] === '20261227/20270105', 'Keep the all-day event end exclusive');
 forum_assert($params['text'] === 'APDA – Winter Invitational', 'Include the tournament name in the calendar entry');
@@ -85,10 +91,10 @@ forum_assert(count($upcoming) === 1 && $upcoming[0]['end'] === $tomorrow, 'Keep 
 remove_filter('pre_http_request', $remote);
 $offline = static fn() => new WP_Error('offline');
 add_filter('pre_http_request', $offline);
-delete_transient('apda_home_calendar_v1');
+delete_transient('apda_home_calendar_v2');
 forum_assert(upcoming_events() === $upcoming, 'A feed outage retains the last successful schedule');
-delete_transient('apda_home_calendar_v1_backup');
-delete_transient('apda_home_calendar_v1');
+delete_transient('apda_home_calendar_v2_backup');
+delete_transient('apda_home_calendar_v2');
 forum_assert(upcoming_events() === [], 'Cold outage falls back to a schedule link');
 remove_filter('pre_http_request', $offline);
 
@@ -105,10 +111,12 @@ $stamp = static function () {
 };
 add_action('wp_enqueue_scripts', $stamp, 1);
 // A meeting and a tournament can share dates. Both rows must stand on their own.
-$weekend = ['start' => $today, 'end' => $tomorrow, 'format' => '', 'invite' => ''];
-set_transient('apda_home_calendar_v1', [
+$weekend = ['start' => $today, 'end' => $tomorrow, 'format' => '', 'invite' => '', 'tournament' => ''];
+set_transient('apda_home_calendar_v2', [
     ['name' => 'Sample Invitational', 'invite' => 'https://example.org/invite'] + $weekend,
     ['name' => 'APDA Meeting'] + $weekend,
+    ['name' => 'Example Open', 'tournament' => $entries[0]['tournament'], 'invite' => 'https://example.org/open'] + $weekend,
+    ['name' => 'Results only', 'tournament' => 'https://results.apda.online/core/tournaments/124'] + $weekend,
 ], 60);
 add_filter('pre_http_request', $offline);
 $homepage = (static function () {
@@ -119,17 +127,20 @@ $homepage = (static function () {
 remove_filter('pre_http_request', $offline);
 remove_action('wp_enqueue_scripts', $stamp, 1);
 $GLOBALS['asgarosforum']->version = $original_version;
-delete_transient('apda_home_calendar_v1');
+delete_transient('apda_home_calendar_v2');
 foreach (['css', 'js'] as $ext) {
     forum_assert(str_contains($homepage, 'apda-home.' . $ext . '?ver=' . $original_version . '-testrelease'), 'Homepage assets use the deployed version');
 }
 forum_assert(!str_contains($homepage, 'From the Forum') && !str_contains($homepage, 'asgarosforum-widget') && !str_contains($homepage, 'All topics'), 'Keep forum activity off the homepage');
 forum_assert(str_contains($homepage, 'Upcoming events') && str_contains($homepage, 'Past results'), 'Keep events and results on the homepage');
 forum_assert(substr_count($homepage, 'class="point"') === 4 && substr_count($homepage, 'class="argument"') === 8, 'Render all four arguments without JavaScript');
-forum_assert(substr_count($homepage, '<time datetime=') === 2 && str_contains($homepage, 'APDA Meeting'), 'Give each event a date even on a shared weekend');
+forum_assert(substr_count($homepage, '<time datetime=') === 4 && str_contains($homepage, 'APDA Meeting'), 'Give each event a date even on a shared weekend');
 forum_assert(str_contains($homepage, 'href="https://example.org/invite" aria-label="Sample Invitational invite">Sample Invitational</a>'), 'Link to invitations from event names');
+forum_assert(str_contains($homepage, 'href="https://results.apda.online/core/tournaments/123">Example Open</a>') && str_contains($homepage, 'href="https://example.org/open" aria-label="Example Open invite">Invite</a>'), 'Render tournament and invite as distinct links');
+forum_assert(str_contains($homepage, 'href="https://results.apda.online/core/tournaments/124">Results only</a>'), 'Keep results without an invite');
+forum_assert(str_contains($homepage, 'Motion wording guide') && !str_contains($homepage, '>Judging guide</a>'), 'Offer the current motion guide');
 forum_assert(str_contains($homepage, '<details class="calendar">') && str_contains($homepage, APDA\Homepage\SCHEDULE . 'apda.ics'), 'Make the full calendar available without JavaScript');
-forum_assert(substr_count($homepage, 'https://calendar.google.com/calendar/render?') === 1 && str_contains($homepage, "dates=$today%2F$tomorrow"), 'Offer the tournament once in the calendar menu and omit the meeting');
+forum_assert(substr_count($homepage, 'https://calendar.google.com/calendar/render?') === 3 && str_contains($homepage, "dates=$today%2F$tomorrow"), 'Offer each tournament once in the calendar menu and omit the meeting');
 forum_assert(str_contains($homepage, 'apda-rr-iframe'), 'Preserve the results fallback when its feed is unavailable');
 forum_assert(!str_contains($homepage, 'class="next-date"') && !str_contains($homepage, 'You and a partner debate'), 'Keep the introduction compact');
 

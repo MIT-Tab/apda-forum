@@ -34,18 +34,34 @@ function calendar_events(string $calendar): array {
 
         $description = $fields['DESCRIPTION'] ?? '';
         preg_match('/^Format: (.+)$/m', $description, $format);
-        preg_match('/^Invite: (https:\/\/\S+)$/m', $description, $invite);
+        preg_match('/^Invite: (\S+)$/m', $description, $invite);
+        // Black Rod puts the tournament page in URL, or the invite if no
+        // tournament is linked yet. Its generic calendar fallback isn't an invite.
+        $url = event_url($fields['URL'] ?? '');
+        $result = str_starts_with($url, 'https://results.apda.online/core/tournaments/') ? $url : '';
+        $invitation = event_url($invite[1] ?? '');
+        if (!$result && !str_starts_with($url, SCHEDULE)) {
+            $invitation = $invitation ?: $url;
+        }
         $events[] = [
             'name' => $name,
             'start' => $start,
             'end' => $end,
             'format' => $format[1] ?? '',
-            'invite' => $invite[1] ?? '',
+            'tournament' => $result,
+            'invite' => $invitation,
         ];
     }
     // Keep a tournament and its format together above any league meeting.
     usort($events, static fn($a, $b) => ($a['start'] <=> $b['start']) ?: (is_tournament($b) <=> is_tournament($a)));
     return $events;
+}
+
+function event_url(string $value): string {
+    if (!preg_match('~^https?://[^\s]+$~iD', $value) || !wp_parse_url($value, PHP_URL_HOST)) {
+        return '';
+    }
+    return esc_url_raw($value, ['http', 'https']);
 }
 
 function valid_date(string $date): bool {
@@ -63,7 +79,7 @@ function event_dates(array $event): string {
 }
 
 function upcoming_events(): array {
-    $key = 'apda_home_calendar_v1';
+    $key = 'apda_home_calendar_v2';
     $events = get_transient($key);
     if (false === $events) {
         $response = wp_remote_get(SCHEDULE . 'apda.ics', ['timeout' => 2, 'limit_response_size' => 512000]);
@@ -92,6 +108,6 @@ function calendar_link(array $event): string {
         'action' => 'TEMPLATE',
         'text' => 'APDA – ' . $event['name'],
         'dates' => $event['start'] . '/' . $event['end'],
-        'details' => implode(' · ', array_filter([$event['format'], SCHEDULE])),
+        'details' => implode(' · ', array_filter([$event['format'], $event['tournament'] ?: ($event['invite'] ?: SCHEDULE)])),
     ], '', '&', PHP_QUERY_RFC3986);
 }

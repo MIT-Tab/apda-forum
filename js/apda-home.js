@@ -57,7 +57,7 @@ document.querySelectorAll('#apda-home .apda-rr-speakers-wrap').forEach(group => 
     // Keep the opening state visible while the handwriting font loads.
     if (!reduce.matches) strokesToWrite.forEach(node => node.style.visibility = 'hidden');
 
-    // Stroke paths in hundredths of an em relative to each Caveat glyph's
+    // Stroke paths in hundredths of an em relative to each handwritten glyph's
     // baseline. The font still supplies the actual ink outlines and spacing.
     const strokes = {
         a:'M40,-28Q28,-50 13,-13T40,-28Q36,-11 47,-7',
@@ -150,7 +150,7 @@ document.querySelectorAll('#apda-home .apda-rr-speakers-wrap').forEach(group => 
             path.setAttribute('d', trace(node));
             path.setAttribute('fill', 'none');
             path.setAttribute('stroke', 'white');
-            path.setAttribute('stroke-width', '10');
+            path.setAttribute('stroke-width', '14');
             path.setAttribute('stroke-linecap', 'round');
             ink.append(path);
             const length = path.getTotalLength();
@@ -226,13 +226,13 @@ document.querySelectorAll('#apda-home .apda-rr-speakers-wrap').forEach(group => 
             line.textContent = words[i];
             // Vary the slant slightly along the ruled line without moving
             // the baseline or changing the stroke path on each frame.
-            const angles = Array.from(words[i], (char, j) => Math.round(2.5 * Math.sin(j * 1.7 + i)));
+            const angles = Array.from(words[i], (char, j) => Math.round(1.2 * Math.sin(j * 1.7 + i)));
             line.setAttribute('rotate', angles.join(' '));
             line.style.fontSize = '';
         });
         // Use the same size for both sides, leaving room for the numbers.
         const widths = Array.from(lines, line => line.getComputedTextLength());
-        const argumentScale = 212 / Math.max(...widths.slice(1));
+        const argumentScale = 209 / Math.max(...widths.slice(1));
         lines.forEach((line, i) => {
             const ratio = i === 0 ? 515 / widths[0] : argumentScale;
             if (ratio < 1) line.style.fontSize = parseFloat(getComputedStyle(line).fontSize) * ratio + 'px';

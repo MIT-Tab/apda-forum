@@ -1,18 +1,26 @@
+@font-face {
+    font-family: "Patrick Hand";
+    src: url("apda-web/patrick-hand-latin-400-normal.woff2") format("woff2");
+    font-weight: 400;
+    font-display: swap;
+}
 body.apda-front {
-    --pen: #113f82;
-    --opp: #9e301d;
-    --ink: #152638;
-    --heading: #113c65;
-    --muted: #55616f;
-    --date: #435363;
-    --blue: #075eab;
-    --line: #ccd3dc;
-    --row: #e6e9ed;
-    --strong: #52687d;
+    --apda-font: Gelasio, Georgia, serif;
+    --ink: #212735;
+    --heading: #182b55;
+    --muted: #4d5867;
+    --date: var(--muted);
+    --blue: #1f4799;
+    --line: #d3d9e2;
+    --row: #e1e5ec;
+    --strong: #a2b0c4;
     --panel: white;
-    --size: clamp(14.5px, 1.23vw, 16px);
-    --small: clamp(13px, 1.05vw, 14px);
-    --rule: #98afca;
+    --notice: #f0f3f9;
+    --size: 16px;
+    --small: 14px;
+    --rule: var(--strong);
+    --pen: var(--blue);
+    --opp: #983c29;
     margin: 0;
     padding: 0;
     letter-spacing: normal;
@@ -24,97 +32,104 @@ body.apda-front {
 #apda-home [hidden] { display: none !important; }
 .apda-front .home-skip { position: absolute; top: -100px; left: 8px; padding: 10px; background: white; color: #045fb0; }
 .apda-front .home-skip:focus { top: 6px; z-index: 100055; }
-.apda-front .home-width { width: min(90%, 1280px); margin-inline: auto; }
+.apda-front .home-width { width: min(91%, 1150px); margin-inline: auto; }
 #apda-home { margin: 0; padding: 0; max-width: none; }
-#apda-home, .apda-front .home-footer { letter-spacing: normal; word-spacing: .045em; }
-#apda-home .opening, #apda-home .speeches { word-spacing: normal; }
+#apda-home, .apda-front .home-footer { letter-spacing: normal; word-spacing: normal; }
 #apda-home :is(h1,h2,h3,p,ul) { margin: 0; padding: 0; font-family: inherit; color: inherit; }
 #apda-home a, .apda-front .home-footer a {
     color: var(--blue);
-    font-weight: 500;
+    font-weight: 400;
     font-size: var(--small);
-    text-decoration: none;
+    text-decoration: underline;
     text-underline-offset: .22em;
 }
 #apda-home a:hover, .apda-front .home-footer a:hover { text-decoration: underline; }
 #apda-home :is(a,button,summary):focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
-#apda-home h2 { font-size: clamp(21px, 1.75vw, 25px); font-weight: 600; color: var(--heading); line-height: 1.25; letter-spacing: -.035em; }
 
-@font-face {
-    font-family: Caveat;
-    src: url("fonts/caveat-600.woff2") format("woff2");
-    font-weight: 600;
-    font-display: swap;
-}
-
-#apda-home .paper { color: #103865; overflow: clip; }
+#apda-home h2 { font: 400 25px/1.2 var(--apda-font); color: var(--heading); letter-spacing: -.022em; }
 html[data-darkmode="dark"] body.apda-front {
-    --apda-nav-bg: #07599e;
-    --apda-bg: #080808;
-    --apda-ink: #ededed;
+    --apda-bg: #090909;
+    --apda-ink: #e9e9e8;
     --ink: var(--apda-ink);
-    --heading: #f5f5f5;
-    --muted: #acacac;
-    --date: #b9b9b9;
-    --blue: #93c7ff;
+    --heading: #f5f3ed;
+    --muted: #bdbdbd;
+    --blue: #a9ceff;
     --line: #414141;
     --row: #292929;
-    --strong: #727272;
+    --strong: #858585;
+    --notice: #191919;
     --panel: #161616;
-    --pen: #a6ceff;
-    --opp: #ffac98;
-    --rule: #4b4b4b;
+    --opp: #ffaf94;
     background: var(--apda-bg);
 }
-html[data-darkmode="dark"] #apda-home .paper { color: var(--heading); }
-html[data-darkmode="dark"] #apda-home .intro-links a { color: #dae6f3; }
+/* The shared WordPress theme stripes every table in dark mode. Keep the
+   calendar on the same black surface as the adjacent results. */
+html[data-darkmode="dark"] #apda-home #events {
+    --apda-line: var(--line);
+}
+html[data-darkmode="dark"] #apda-home #events thead th { background-color: var(--notice) !important; }
+html[data-darkmode="dark"] #apda-home #events tbody tr { background-color: var(--apda-bg) !important; }
+#apda-home .paper { color: var(--heading); overflow: clip; }
 #apda-home .opening {
     display: grid;
-    grid-template-columns: 55% 45%;
     align-items: center;
-    padding-block: clamp(32px, 3vw, 46px) clamp(24px, 2vw, 38px);
+    grid-template-columns: 54% 44%;
+    column-gap: 2%;
+    padding-block: clamp(29px, 3.35vw, 48px);
 }
-#apda-home .opening h1 {
-    font-size: min(3.75vw, 53px);
-    font-weight: 500;
-    letter-spacing: -.037em;
-    line-height: 1.13;
+#apda-home .opening > div:first-child { align-self: end; }
+#apda-home .opening h1 { font: 400 clamp(27px,3.85vw,49px)/1.13 var(--apda-font); letter-spacing: -.032em; }
+#apda-home .opening h1 span { display: block; }
+#apda-home .intro-links { display: flex; align-items: center; gap: 17px; font-size: 17px; margin-top: 18px; }
+#apda-home .intro-links a { font: inherit; padding-block: 7px; }
+#apda-home .orn::before { content: '·'; color: var(--opp); font-weight: bold; }
+#apda-home #resources {
+    display: grid;
+    grid-template-columns: repeat(4, max-content);
+    column-gap: clamp(16px, 2vw, 30px);
+    align-items: center;
+    align-self: start;
+    grid-area: 2/1;
+    width: fit-content;
+    max-width: 100%;
+    border-top: 1px solid var(--line);
+    margin-top: 14px;
+    padding-top: 10px;
+    font: 15px/1.35 var(--apda-font);
 }
-#apda-home .opening h1 span { display: block; margin-bottom: .035em; }
-#apda-home .intro-links {
+#resources span {
     display: flex;
-    gap: clamp(16px, 2vw, 38px);
-    margin-top: clamp(14px, 1.65vw, 28px);
-    font-size: clamp(14px, 1.36vw, 19px);
+    align-items: center;
+    grid-row: 1 / 3;
+    height: 70%;
+    color: var(--muted);
+    font-style: italic;
+    padding-right: clamp(12px, 1.75vw, 24px);
+    border-right: 1px solid var(--line);
 }
-#apda-home .intro-links a { font: inherit; font-weight: 600; color: inherit; padding-block: 7px; position: relative; }
-#apda-home .intro-links a::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 1px;
-    height: 3px;
-    background: currentColor;
-    clip-path: polygon(0 52%, 30% 12%, 72% 19%, 100% 49%, 100% 76%, 52% 65%, 22% 77%, 0 100%);
-}
-#apda-home .intro-links a:last-child::after { transform: rotate(.65deg); }
-#apda-home .intro-links a:hover { text-decoration: none; color: var(--blue); }
+#apda-home #resources a { display: flex; align-items: center; font: inherit; min-height: 35px; }
+#apda-home :is(.intro-links, #resources) a { text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
+#apda-home :is(.intro-links, #resources) a:hover { text-decoration-color: currentColor; }
 
 /* Keep each pair of lines with its number as the sheet scales. */
-#apda-home .flow { --sheet-angle: -2deg; color: var(--pen); position: relative; }
+#apda-home .flow { grid-column: 2; grid-row: 1 / 3; --sheet-angle: -.5deg; color: var(--pen); position: relative; }
 #apda-home .sheet {
     display: block;
     width: 100%;
     overflow: visible;
     transform: rotate(var(--sheet-angle));
-    font: 600 35px/1 Caveat, cursive;
+    font: 400 30px/1 "Patrick Hand", cursive;
     fill: currentColor;
     text-anchor: middle;
 }
-#apda-home .sheet .motion { font-size: 40px; }
-#apda-home .sheet .point { text-anchor: start; font-size: 32px; }
+#apda-home .sheet .motion { font: italic 400 30px var(--apda-font); fill: var(--heading); letter-spacing: -.01em; }
+#apda-home .sheet .side { font: 700 19px var(--apda-font); letter-spacing: .085em; text-transform: uppercase; }
+#apda-home .sheet .point { text-anchor: start; font-size: 30px; }
+#apda-home .sheet .num { font: 400 21px var(--apda-font); }
 #apda-home .sheet .opp { color: var(--opp); fill: currentColor; }
-#apda-home .ruling { stroke: var(--rule); stroke-width: 1.1; }
-#apda-home .sheet .stroke { fill: none; stroke: currentColor; stroke-width: 2.85; stroke-linecap: round; stroke-linejoin: round; }
+#apda-home .ruling { fill: none; stroke: var(--rule); stroke-width: 1; }
+#apda-home .ruling .note-line { opacity: .52; }
+#apda-home .ruling .edge { stroke: var(--opp); opacity: .58; }
 #apda-home .lights { display: none; }
 #apda-home .flow[data-edition="christmas"] { --pen: #054d33; padding-top: 25px; }
 html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #a1e5bd; }
@@ -144,40 +159,6 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     #apda-home .flow.running .margin-marks span { animation-play-state: running; }
 }
 
-#resources {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding-block: 8px;
-    position: relative;
-    isolation: isolate;
-}
-#resources::before {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 0 -50vw;
-    background: var(--apda-nav-bg, #045fb0);
-}
-#resources span {
-    color: white;
-    font-size: clamp(16px, 1.4vw, 20px);
-    font-weight: 600;
-    letter-spacing: -.02em;
-}
-#apda-home #resources a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    color: white;
-    font-size: clamp(14px, 1.24vw, 18px);
-    text-decoration: underline;
-    text-decoration-color: #ffffff8c;
-    text-underline-offset: .19em;
-}
-#apda-home #resources a:hover { text-decoration-color: currentColor; text-decoration-thickness: 2px; }
-
 /* Use the same date/label column and baseline for the schedule and Results. */
 #apda-home .digest {
     --label: clamp(108px, 9.2vw, 130px);
@@ -185,8 +166,8 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     --gutter: clamp(20px, 3.1vw, 52px);
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-block: 38px 6px;
-    border-top: 2px solid var(--strong);
+    margin-block: 0;
+    border-top: 1px solid var(--strong);
     border-bottom: 1px solid var(--line);
     overflow-wrap: anywhere;
 }
@@ -198,7 +179,7 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 61px;
+    min-height: 56px;
     padding: var(--inset);
     border-bottom: 1px solid var(--line);
 }
@@ -212,7 +193,7 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     color: var(--blue);
     cursor: pointer;
     font-size: var(--small);
-    font-weight: 500;
+    font-weight: 400;
     gap: 9px;
     list-style: none;
 }
@@ -245,8 +226,19 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
 .calendar-links a { display: flex; align-items: center; min-height: 44px; padding: 7px 0; }
 .calendar-links span { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 13px; }
 #apda-home .digest p { padding: var(--inset); padding-block: 14px; }
-#apda-home #events { list-style: none; }
 
+#apda-home .digest .viewseason { margin-left: auto; }
+#apda-home .calendar { margin-left: 10px; }
+#apda-home .calendar summary { text-decoration: underline; text-underline-offset: .22em; }
+#apda-home #events { width: 100%; background: transparent; margin: 0; table-layout: fixed; border-collapse: collapse; }
+#events th, #events td { border: 0; color: inherit; padding: 0; font: inherit; text-align: left; }
+@media (min-width: 801px) {
+    #apda-home #events, #events tbody { display: contents; }
+    #events colgroup, #events thead { display: none; }
+    #events td:first-child { grid-row: 1 / span 2; }
+    #apda-home #events th small { display: inline; margin-left: .4em; }
+    #events td:last-child { grid-column: 2; font-size: var(--small); color: var(--muted); }
+}
 /* Flatten only the widget's layout wrappers. Keep its native links, empty
    state and auto-sizing iframe fallback intact. */
 #apda-home .recent :is(.apda-rr-head, .apda-rr-card-top .apda-rr-pill) { display: none; }
@@ -271,27 +263,27 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
         grid-template-rows: subgrid;
         grid-template-columns: minmax(0, 1fr);
     }
-    .digest:has(.apda-rr-card:only-child) :is(#events, .apda-rr-embed-host) { display: contents; }
+    .digest:has(.apda-rr-card:only-child) .apda-rr-embed-host { display: contents; }
 }
 
-#apda-home :is(:where(#events) li, .apda-rr-card-top, .apda-rr-award, .apda-rr-speakers-wrap) {
+#apda-home :is(:where(#events) tr, .apda-rr-card-top, .apda-rr-award, .apda-rr-speakers-wrap) {
     margin: 0;
     padding: var(--inset);
-    padding-block: 13px;
+    padding-block: 11px;
     min-height: 54px;
     border: 0;
     border-radius: 0;
     align-content: start;
 }
-#apda-home :is(:where(#events) li + li, .apda-rr-award, .apda-rr-speakers-wrap) { border-top: 1px solid var(--row); }
+#apda-home :is(:where(#events) tr + tr, .apda-rr-award, .apda-rr-speakers-wrap) { border-top: 1px solid var(--row); }
 #apda-home .apda-rr-card + .apda-rr-card .apda-rr-card-top { border-top: 1px solid var(--strong); }
-#apda-home :is(:where(#events) li, .apda-rr-card-top, .apda-rr-award, .apda-rr-speaker, .rankings summary) {
+#apda-home :is(:where(#events) tr, .apda-rr-card-top, .apda-rr-award, .apda-rr-speaker, .rankings summary) {
     display: grid;
     grid-template-columns: var(--label) minmax(0, 1fr);
     gap: 2px var(--gap);
     align-items: baseline;
     color: var(--ink);
-    font: 500 var(--size)/1.42 var(--apda-font);
+    font: 400 var(--size)/1.42 var(--apda-font);
 }
 #apda-home :is(:where(#events) time, .apda-rr-date, .apda-rr-kicker, .apda-rr-place, .rankings summary > span:first-child) {
     font: 400 var(--small)/1.42 var(--apda-font);
@@ -304,6 +296,7 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     letter-spacing: inherit;
 }
 #apda-home .apda-rr-name { color: var(--blue); }
+#apda-home #events a { color: var(--blue) !important; }
 #apda-home :is(.apda-rr-name a, :where(#events) a, .join-links a) {
     text-decoration: underline !important;
     text-decoration-color: color-mix(in srgb, currentColor 45%, transparent) !important;
@@ -323,16 +316,16 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
 #apda-home .rankings .apda-rr-speakers { padding-block: 14px 10px !important; }
 #apda-home .rankings .profile { display: block; margin-left: calc(var(--label) + var(--gap)); }
 
-#apda-home .join { padding: 35px 0; border-bottom: 1px solid var(--line); }
+#apda-home .join { padding: 28px 0; border-bottom: 1px solid var(--line); }
 #apda-home .join .home-width { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(40px, 7vw, 106px); align-items: center; }
-#apda-home .join p { margin: 11px 0 15px; max-width: 51ch; font-size: var(--size); line-height: 1.65; }
+#apda-home .join p { margin: 11px 0 15px; max-width: 51ch; font-size: var(--size); line-height: 1.46; }
 #apda-home .join-links { display: flex; gap: 4px 20px; flex-wrap: wrap; }
 #apda-home .speeches {
     margin: 0;
     text-align: center;
     color: var(--pen);
-    font: 600 clamp(21px, 1.9vw, 28px)/1.36 Caveat, cursive;
-    transform: rotate(-1.2deg);
+    font: 400 24px/1.36 "Patrick Hand", cursive;
+    transform: rotate(-.5deg);
 }
 #apda-home .speeches ol {
     display: grid;
@@ -351,6 +344,29 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
 .apda-front .home-footer, .apda-front .home-footer a { font-size: 13px; font-weight: 400; }
 .apda-front .home-footer span { margin-right: auto; }
 
+
+#apda-home .speeches figcaption { font: italic 18px var(--apda-font); color: var(--heading); margin-bottom: 8px; }
+#apda-home .apda-rr-person { color: var(--ink); }
+#apda-home .apda-rr-speakers { display: grid; list-style: none; }
+#apda-home .apda-rr-team { display: contents; }
+#apda-home .apda-rr-speaker-body span { display: block; }
+@media (max-width: 1060px) {
+    #apda-home #resources { column-gap: 1.5vw; font-size: 14px; }
+    #apda-home .digest { --gap: 9px; --label: 105px; }
+    #events time { font-size: 13px; }
+}
+@media (max-width: 924px) {
+    #apda-home #resources { grid-template-columns: repeat(3, max-content) minmax(0, max-content); }
+    #apda-home #resources a:last-child { max-width: 8.5em; text-wrap: balance; }
+    #apda-home .intro-links { gap: 10px; font-size: 15px; }
+}
+@media (max-width: 860px) {
+    #apda-home #resources { column-gap: 12px; font-size: 13px; }
+}
+@media (min-width: 801px) and (max-width: 960px) {
+    #apda-home .digest .viewseason, #apda-home .calendar summary { font-size: 13px; }
+    #apda-home .calendar { margin-left: 2px; }
+}
 @media (max-width: 960px) {
     #apda-home .digest { --label: 99px; --gap: 10px; }
     #apda-home h2 { font-size: 20px; }
@@ -359,51 +375,60 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
 }
 @media (max-width: 800px) {
     #apda-home { --size: 15px; }
-    #resources {
-        display: grid;
-        grid-template-columns: repeat(3, auto);
-        gap: 0;
-        margin-top: 8px;
-        justify-items: start;
-        padding-block: 13px 9px;
-    }
-    #resources span { grid-column: 1 / -1; font-size: 16px; margin-bottom: 3px; }
     #apda-home .margin-marks span { display: none; }
     #apda-home .digest {
         --gutter: 0px;
         --label: clamp(96px, 27vw, 130px);
         grid-template-columns: 1fr;
         gap: 11px;
-        margin-block: 8px 0;
-        border-top: 0;
-        padding-bottom: 10px;
+        padding-block: 5px 10px;
     }
     .digest > section { border: none; }
     .digest .recent { --label: clamp(82px, 22vw, 115px); }
-    .digest header { min-height: 55px; margin-bottom: 6px; }
-    .calendar-links { top: calc(100% - 2px); }
-    #apda-home :is(:where(#events) li, .apda-rr-card-top, .apda-rr-award, .apda-rr-speakers-wrap) {
-        border: none;
-        padding-block: 8px;
-        min-height: 0;
-    }
+
+    .digest header { min-height: 50px; }
+    .digest section:first-child header { border-bottom: none; }
+    #apda-home .calendar { margin-left: 0; }
+    #apda-home .digest .viewseason, #apda-home .calendar summary { font-size: 13px; }
+    #apda-home #events tr { display: table-row; background: transparent; border: 0; }
+    #apda-home .digest header { gap: clamp(7px, 3vw, 15px); }
+    #apda-home .digest section:first-child header { flex-wrap: wrap; }
+    #apda-home #events { font-size: clamp(14px, 3.86vw, 16px); line-height: 1.32; }
+    #events th, #events td { border: 1px solid var(--line); padding: 11px 9px; vertical-align: middle; }
+    #events thead th { font-weight: bold; font-size: 14px; background: var(--notice); color: var(--heading); padding-block: 7px; }
+    #events .when { width: clamp(91px, 24.6vw, 143px); }
+    #events .format { width: clamp(88px, 25vw, 160px); }
+    #events td, #apda-home #events time { color: var(--muted); font-size: clamp(13px,3.51vw,15px); }
+    #events td:first-child { padding-right: 4px; text-wrap: balance; }
+    #apda-home #events time { color: var(--heading); }
+    #apda-home #events small { font-size: 13px; }
     #apda-home .join { padding-block: 26px; }
     #apda-home .join .home-width { grid-template-columns: 1fr; gap: 30px; }
     #apda-home .join p { margin-bottom: 8px; }
     #apda-home .join-links a { display: flex; align-items: center; min-height: 38px; }
     #apda-home .speeches { width: min(100%, 495px); font-size: clamp(18px, 5.45vw, 25px); margin: auto; }
 }
+
 @media (max-width: 700px) {
-    #apda-home .opening { grid-template-columns: 1fr; justify-items: center; padding: 0; }
-    #apda-home .opening h1 { font-size: min(7.17vw, 38px); line-height: 1.14; }
+    #apda-home .opening { grid-template-columns: 100%; justify-items: center; padding: 0; }
+    #apda-home .opening h1 { font-size: min(7.8vw, 39px); }
     #apda-home .opening > div { position: relative; width: min(100%, 432px); }
-    #apda-home .opening > div:first-child { padding-block: 25px 22px; }
-    #apda-home .intro-links { gap: 20px; margin-top: 10px; }
-    #apda-home .flow { padding-block: 14px 16px; }
+    #apda-home .opening > div:first-child { padding-block: 22px 6px; }
+    #apda-home .intro-links { margin-top: 6px; }
+    #apda-home .flow { grid-area: 2/1; padding-block: 10px 18px; }
+    #apda-home #resources {
+        grid-area: 3/1;
+        grid-template-columns: repeat(3,max-content) minmax(0,8em);
+        padding: 7px 0 11px;
+        margin: 0;
+        font-size: clamp(13px,3.6vw,15px);
+        column-gap: 5px;
+        justify-content: space-between;
+    }
+    #resources span { padding-right: clamp(7px,2.4vw,14px); }
+    #apda-home #resources a { min-height: 43px; }
     #apda-home .flow[data-edition="christmas"] { padding-top: 54px; }
     #apda-home .flow[data-edition="christmas"] .lights { top: 8px; }
-    #resources { margin: 0; padding-block: 14px 7px; }
-    #apda-home #resources a { font-size: clamp(12px, 3.5vw, 15px); }
     .apda-front .home-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
     .apda-front .home-footer span { grid-column: 1 / -1; margin-bottom: 12px; text-wrap: balance; }
     .apda-front .home-footer a { padding-block: 10px; }
@@ -412,28 +437,16 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     #apda-home { --size: 14px; --small: 12.5px; }
     #apda-home .intro-links { font-size: 13px; gap: 14px; }
     #apda-home h2 { font-size: 18px; }
+    #apda-home .digest .viewseason, #apda-home .calendar summary { font-size: 12px; }
+    #apda-home .calendar summary { gap: 4px; }
+    #apda-home .digest header { gap: 6px; }
     #apda-home .digest { --label: 100px; --gap: 8px; }
     #apda-home .join-links { column-gap: 12px; }
 }
-/* The crest already links home. Make room for sign-in on small phones. */
-@media (max-width: 410px) {
-    .apda-front #masthead .apda-pillar-link[aria-current] { display: none; }
-    .apda-front #masthead .apda-pillar-link { padding-inline: 4px; }
-    .apda-front #masthead .apda-hdr-btn { padding-inline: 7px; }
-    .apda-front #masthead .apda-hdr-right { gap: 4px; }
-}
-@media (max-width: 355px) {
-    .apda-front #masthead .apda-unified-nav { padding-inline: 4px !important; gap: 2px; }
-    .apda-front #masthead .apda-nav-left { gap: 2px; }
-}
-/* The full menu and search collide at intermediate widths. Reuse APDA's drawer. */
-@media (min-width: 992px) and (max-width: 1210px) {
-    .apda-front #masthead .apda-nav-toggler { display: inline-flex; }
-    .apda-front #masthead .apda-desktop-nav, .apda-front #masthead .apda-nav-sep { display: none; }
-    .apda-front #masthead #apda-mobile-drawer.is-open { display: flex !important; }
-    .apda-front #masthead #apda-mobile-backdrop.is-open { display: block !important; }
-}
-@media (max-width: 1440px) {
-    .apda-front #masthead .apda-hdr-username { display: none; }
-    .apda-front #masthead .apda-nav-link { padding-inline: 6px; }
+@media (max-width: 380px) {
+    #events th, #events td { padding-inline: 6px; }
+    #events .when { width: 83px; }
+    #events .format { width: 82px; }
+    #apda-home #resources { font-size: 13px; }
+    #resources span { padding-right: 5px; }
 }

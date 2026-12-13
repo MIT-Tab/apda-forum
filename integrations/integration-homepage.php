@@ -20,6 +20,18 @@ function front_template($template) {
     return __DIR__ . '/homepage/front.php';
 }
 
+// The league header is also used on the forum and regular WordPress pages.
+// The shared MU plugin emits its baseline header CSS at wp_head priority 999.
+function print_league_styles(): void {
+    global $asgarosforum;
+    if (class_exists('ApdaBrandChrome')) {
+        wp_register_style('apda-web', $asgarosforum->plugin_url . 'skin/apda-web/apda-web.css', [], $asgarosforum->version);
+        wp_register_style('apda-board', $asgarosforum->plugin_url . 'skin/apda-web/forum.css', ['apda-web'], $asgarosforum->version);
+        wp_print_styles(in_array('asgaros-forum', get_body_class(), true) ? 'apda-board' : 'apda-web');
+    }
+}
+add_action('wp_head', __NAMESPACE__ . '\\print_league_styles', 1000);
+
 function enqueue_home_assets(): void {
     global $asgarosforum;
     $base = $asgarosforum->plugin_url;

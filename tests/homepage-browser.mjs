@@ -15,7 +15,7 @@ export async function testFlows(playground) {
         const url = process.env.FORUM_URL + '/wp-content/plugins/asgaros-forum/';
         await page.route(url, route => route.fulfill({
             contentType: 'text/html',
-            body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="skin/apda-home.css">
+            body: `<!doctype html><meta charset="utf-8"><body class="apda-front"><link rel="stylesheet" href="skin/apda-web/apda-web.css"><link rel="stylesheet" href="skin/apda-home.css">
                 <main id="apda-home"><div class="paper">${html}</div></main><script src="js/apda-home.js"></script>`
         }));
         await testDigest(browser, url);
@@ -111,9 +111,15 @@ async function testDigest(browser, url) {
         <header><details class="calendar"><summary>Calendar</summary>
             <div class="calendar-links"><a href="#download">Download calendar</a></div>
         </details></header>
+        <table id="events"><thead><tr><th>Date</th><th>Event</th><th>Format</th></tr></thead>
+            <tbody><tr><td>Jan 8–9</td><th><a href="/tournament">University Open</a> <small><a href="/invite">Invite</a></small></th><td>Online</td></tr></tbody>
+        </table>
         ${group(['Alex', 'Taylor', 'Jordan'])}${group(['Robin'])}
     </div></main></body>`);
     await page.addStyleTag({url: url + 'skin/apda-home.css'});
+    await expect(page.locator('#events tbody tr')).toHaveCSS('display', 'table-row');
+    await expect(page.locator('#events a[href="/invite"]')).toBeVisible();
+    await expect(page.locator('#events a[href="/tournament"]')).toBeVisible();
     await expect(page.locator('.apda-rr-speaker:visible')).toHaveCount(4);
     await page.addScriptTag({url: url + 'js/apda-home.js'});
 
@@ -135,6 +141,10 @@ async function testDigest(browser, url) {
     await calendar.click();
     await page.keyboard.press('Tab');
     await expect(download).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#events a[href="/tournament"]')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#events a[href="/invite"]')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(top).toBeFocused();
     await expect(download).toBeHidden();
