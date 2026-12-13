@@ -31,7 +31,7 @@
         <div class="forum-description">Joined {{ m.registered }}</div>
       </div>
     </div>
-    <div class="forum-stats"><strong>{{ m.post_count }}</strong> Posts</div>
+    <div class="forum-stats"><span>{{ m.post_count | count_label("Post") }}</span></div>
     <div class="forum-poster"><a href="/forum/history/{{ m.slug }}/">View Post History</a></div>
   </div>
   {% endfor %}

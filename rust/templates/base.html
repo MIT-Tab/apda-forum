@@ -4,7 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ page_title }} &ndash; {{ blog_name }}</title>
-  <link rel="preload" href="/wp-content/plugins/asgaros-forum/skin/apda-web/gelasio-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/wp-content/plugins/asgaros-forum/skin/apda-web/gelasio-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/forum/assets/apda-nav.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/forum/assets/forum.css?v={{ asset_version }}">
@@ -178,6 +177,7 @@
 <main class="af-shell" id="af-wrapper">
   <div id="forum-header">
     <button id="forum-navigation-mobile-btn" type="button" aria-controls="forum-navigation" aria-expanded="false">
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h14M1 8h14M1 13h14" stroke="currentColor" stroke-width="1.6"/></svg>
       <span>Menu</span>
     </button>
     <nav id="forum-navigation" aria-label="Forum Sections">
@@ -203,7 +203,7 @@
         <button type="submit" aria-label="Search forum">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </button>
-        <input type="search" name="keywords" maxlength="200" placeholder="Search threads" aria-label="Search forum threads">
+        <input type="search" name="keywords" maxlength="200" placeholder="Search forum" aria-label="Search forum threads">
       </form>
       <a class="af-search-filters-link" href="/forum/search/"><span class="af-filter-label">Search </span>Filters</a>
     </div>
@@ -211,8 +211,10 @@
   </div>
 
   {# The page heading already names the current location. #}
-  {% if breadcrumbs and breadcrumbs[0].url %}
+  {% if breadcrumbs %}
   <nav id="forum-breadcrumbs" aria-label="Breadcrumb">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M.5 7 8 .5 15.5 7H13v7H9.5V9h-3v5H3V7Z"/></svg>
+    {% if not breadcrumbs[0].url %}<span aria-current="page">{{ breadcrumbs[0].label }}</span>{% endif %}
     {% for bc in breadcrumbs if bc.url %}
       {% if not loop.first %}<span aria-hidden="true">&rsaquo;</span>{% endif %}
       <a href="{{ bc.url }}">{{ bc.label }}</a>

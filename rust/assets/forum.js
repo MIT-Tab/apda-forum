@@ -18,9 +18,18 @@
       });
     }
 
+    document.addEventListener('click', (e) => {
+      document.querySelectorAll('.af-react-picker[open], .af-page-jump[open]').forEach((menu) => {
+        if (!menu.contains(e.target)) menu.open = false;
+      });
+    });
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        document.querySelectorAll('.af-react-picker[open]').forEach((d) => { d.open = false; });
+        document.querySelectorAll('.af-react-picker[open], .af-page-jump[open]').forEach((d) => {
+          if (d.contains(document.activeElement)) d.querySelector('summary').focus();
+          d.open = false;
+        });
       }
     });
 

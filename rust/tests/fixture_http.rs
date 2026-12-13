@@ -583,7 +583,9 @@ async fn full_write_reactions_poll_upload_and_moderation_lifecycle() {
 
     // 2. Toggle multiple reactions on the same post + verify flag rejection
     let csrf_react = extract_attr(&topic_html, "data-csrf").unwrap();
-    for key in ["fire", "heart"] {
+    assert!(topic_html.contains(r#"aria-label="Add reaction""#));
+    assert!(topic_html.contains(r#"data-react-key="fire""#));
+    for (key, active) in [("fire", true), ("heart", true), ("fire", false)] {
         let (st, _, rjson) = send(
             &router,
             Request::post("/forum/api/react")
@@ -598,8 +600,24 @@ async fn full_write_reactions_poll_upload_and_moderation_lifecycle() {
         .await;
         assert_eq!(st, StatusCode::OK);
         let parsed: Value = serde_json::from_str(&rjson).unwrap();
-        assert_eq!(parsed["active"], true);
+        assert_eq!(parsed["active"], active);
     }
+    // Reload to check the selected reaction survives removing a different one.
+    let (_, _, after_reactions) = send(
+        &router,
+        Request::get(&topic_loc)
+            .header(header::COOKIE, &debater_cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let pills = after_reactions
+        .split_once("<details class=\"af-react-picker\"")
+        .unwrap()
+        .0;
+    assert!(pills.contains(r#"data-react-key="heart""#));
+    assert!(pills.contains(r#"aria-pressed="true""#));
+    assert!(!pills.contains(r#"data-react-key="fire""#));
     // Reject flag emoji
     let (st, _, _) = send(
         &router,

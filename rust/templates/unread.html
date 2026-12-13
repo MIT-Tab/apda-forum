@@ -23,9 +23,8 @@
     <div>
       <a class="topic-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
       <div class="forum-description">in <a href="/forum/forum/{{ t.forum_slug }}/">{{ t.forum_name }}</a> &middot; by <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a></div>
-      <div class="forum-meta-mobile">{{ t.answers }} Answers &middot; {{ t.views }} Views</div>
     </div>
-    <div class="forum-stats"><strong>{{ t.answers }}</strong> Answers<br><strong>{{ t.views }}</strong> Views</div>
+    <div class="forum-stats"><span>{{ t.answers | count_label("Answer") }}</span><span>{{ t.views | count_label("View") }}</span></div>
     <div class="forum-poster">{{ t.last_post_rel }}</div>
   </div>
   {% endfor %}

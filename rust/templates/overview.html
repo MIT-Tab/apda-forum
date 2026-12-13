@@ -17,15 +17,16 @@
   {%- elif kind == "lock" -%}
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
   {%- else -%}
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm15 4h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-4v-2h5a3 3 0 0 0 3-3V8z"/></svg>
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 2C4.3 2 1 5 1 8.7c0 2 1 3.7 2.6 5L2 17l4.6-1.9c.8.2 1.6.3 2.4.3 4.6 0 8-3 8-6.7S13.6 2 9 2Zm9.4 6.1v.6c0 4.6-4.1 8.1-9.4 8.1l-1-.1c1.3 2.1 4 3.6 7.1 3.6.9 0 1.7-.1 2.5-.3l4.6 2-1.7-3.5A6.1 6.1 0 0 0 23 14c0-2.7-1.9-4.9-4.6-5.9Z"/></svg>
   {%- endif -%}
 {%- endmacro %}
 {% block content %}
 <div class="af-page-head">
   <div>
-    <h1 class="main-title">{{ options.forum_title }}</h1>
+    <h1 class="main-title">{% if options.forum_title == "Forum" %}APDA {% endif %}{{ options.forum_title }}</h1>
     {% if options.forum_description %}<p class="af-page-sub">{{ options.forum_description }}</p>{% endif %}
   </div>
+  {% if current_user %}<a href="/forum/unread/">Unread topics</a>{% endif %}
 </div>
 
 {% if not overview.categories %}
@@ -34,16 +35,16 @@
 
 {% for cat in overview.categories %}
 <section class="content-container" aria-labelledby="cat-{{ cat.id }}">
-  <div class="title-element" id="cat-{{ cat.id }}"><span>{{ cat.name }}</span></div>
+  <div class="title-element" id="cat-{{ cat.id }}"><span>{{ cat.name }}</span><span class="last-post-heading">Last post</span></div>
   {% for f in cat.forums %}
   <div class="forum-element">
-    <div class="forum-status-icon{% if f.status == 'closed' %} is-closed{% endif %}">{{ forum_svg(f.icon_key) }}</div>
+    <div class="forum-status-icon{% if not f.last_topic_slug or f.last_topic_id in read_topics %} is-quiet{% endif %}{% if f.status == 'closed' %} is-closed{% endif %}">{{ forum_svg(f.icon_key) }}</div>
     <div>
       <a class="forum-title" href="/forum/forum/{{ f.slug }}/">{{ f.name }}</a>
       {% if f.status == "closed" %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
       {% if f.status == "private" %}<span class="af-badge">Private</span>{% endif %}
       {% if f.description %}<p class="forum-description">{{ f.description }}</p>{% endif %}
-      <div class="forum-meta-mobile">{{ f.topic_count }} Topics &middot; {{ f.post_count }} Posts</div>
+      <div class="forum-meta">{{ f.topic_count | count_label("Topic") }} &middot; {{ f.post_count | count_label("Post") }}</div>
       {% if f.subforums %}
       <div class="af-subforum-pills">
         <span>Subforums:</span>
@@ -53,14 +54,10 @@
       </div>
       {% endif %}
     </div>
-    <div class="forum-stats">
-      <strong>{{ f.topic_count }}</strong> Topics<br>
-      <strong>{{ f.post_count }}</strong> Posts
-    </div>
     <div class="forum-poster">
       {% if f.last_topic_slug %}
-      Last post: <a class="forum-poster-topic{% if f.last_topic_id in read_topics %} is-read{% endif %}" href="/forum/topic/{{ f.last_topic_slug }}/">{{ f.last_topic_name }}</a>
-      <span>{{ f.last_post_rel }} &middot; <a href="/forum/profile/{{ f.last_author_slug }}/"{% if f.last_author_color %} style="color:{{ f.last_author_color }};font-weight:600"{% endif %}>{{ f.last_author_name }}</a></span>
+      <span class="last-post-prefix">Last post &middot; </span><a class="forum-poster-topic{% if f.last_topic_id in read_topics %} is-read{% endif %}" href="/forum/topic/{{ f.last_topic_slug }}/">{{ f.last_topic_name }}</a>
+      <span>{{ f.last_post_rel }} &middot; <a href="/forum/profile/{{ f.last_author_slug }}/"{% if f.last_author_color %} class="af-group-color" style="--group-color:{{ f.last_author_color }}"{% endif %}>{{ f.last_author_name }}</a></span>
       {% else %}
       <span>No posts yet</span>
       {% endif %}
