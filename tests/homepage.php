@@ -113,7 +113,7 @@ remove_filter('pre_http_request', $offline);
 delete_transient('apda_home_calendar_v1');
 forum_assert(substr_count($homepage, 'class="event"') === 2 && substr_count($homepage, '<time datetime=') === 1, 'Group events on the same dates');
 forum_assert(substr_count($homepage, '<strong>Sample Invitational</strong>') === 1 && str_contains($homepage, '>Save date</a>'), 'Show a tournament once with a calendar action');
-forum_assert(!str_contains($homepage, 'Next APDA tournament') && !str_contains($homepage, 'You and a partner debate'), 'Keep the introduction compact');
+forum_assert(!str_contains($homepage, 'class="next-date"') && !str_contains($homepage, 'You and a partner debate'), 'Keep the introduction compact');
 
 $GLOBALS['wp_query']->is_preview = true;
 forum_assert(front_template('default.php') === 'default.php', 'Leave editor previews untouched');

@@ -67,7 +67,7 @@ $resources = [
                                 <time datetime="<?php echo esc_attr((new \DateTimeImmutable($group[0]['start']))->format('Y-m-d')); ?>">
                                     <?php echo esc_html(event_dates($group[0])); ?>
                                     <?php if ($group[0] === $tournament) : ?>
-                                        <svg viewBox="0 0 100 44" preserveAspectRatio="none" aria-hidden="true">
+                                        <svg viewBox="0 0 100 44" preserveAspectRatio="none" role="img" aria-label="Next APDA tournament">
                                             <path d="M73 5C48 -2 4 5 3 23S57 46 84 35S94 -1 37 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" vector-effect="non-scaling-stroke"/>
                                         </svg>
                                     <?php endif; ?>
@@ -83,7 +83,7 @@ $resources = [
                                             <?php if ($details) : ?><small><?php echo esc_html(implode(' · ', $details)); ?></small><?php endif; ?>
                                             <?php if ($event['invite']) : ?>
                                                 <a href="<?php echo esc_url($event['invite']); ?>" aria-label="<?php echo esc_attr($name . ' invite'); ?>">Invite</a>
-                                            <?php elseif ($event === $tournament) : ?>
+                                            <?php elseif (is_tournament($event)) : ?>
                                                 <a href="<?php echo esc_url(calendar_link($event)); ?>" aria-label="Add <?php echo esc_attr($name); ?> to Google Calendar">Save date</a>
                                             <?php endif; ?>
                                         </div>
@@ -132,7 +132,7 @@ $resources = [
                 </div>
             </div>
             <figure class="speeches">
-                <figcaption>Speaking Order &amp; Time Limits</figcaption>
+                <figcaption>Speaking Order &amp; Maximum Times</figcaption>
                 <ol>
                     <li><abbr title="Prime Minister Constructive">PMC</abbr> 7:30</li>
                     <li><abbr title="Leader of Opposition Constructive">LOC</abbr> 8:30</li>
