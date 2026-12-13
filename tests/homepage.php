@@ -1,5 +1,5 @@
 <?php
-use function APDA\Homepage\{calendar_events, event_dates, front_template, upcoming_events};
+use function APDA\Homepage\{calendar_events, event_dates, front_template, next_tournament, upcoming_events};
 
 require_once dirname(__DIR__) . '/integrations/homepage/schedule.php';
 require_once dirname(__DIR__) . '/scripts/deploy/apda-brand.php';
@@ -32,6 +32,27 @@ forum_assert($entries[0]['format'] === 'BP, Online' && $entries[0]['invite'] ===
 forum_assert(event_dates($entries[0]) === 'Dec 27 – Jan 4', 'Exclusive end date across years');
 forum_assert(event_dates($entries[1]) === 'Jan 8', 'Single day');
 forum_assert(event_dates(['start' => '20270108', 'end' => '20270110']) === 'Jan 8–9', 'Weekend dates');
+
+$other_events = [['name' => 'APDA Meeting'], ['name' => 'Elections'], ['name' => 'Example (Non-Sanctioned)']];
+forum_assert(next_tournament($other_events) === null, 'Do not feature league business as a tournament');
+forum_assert(next_tournament(array_merge($other_events, $entries)) === $entries[0], 'Feature the next sanctioned tournament');
+
+$deck = json_decode(file_get_contents(dirname(__DIR__) . '/integrations/homepage/flows.json'), true, 512, JSON_THROW_ON_ERROR);
+forum_assert(count($deck['cases']) === 100, 'Keep 100 standard cases separate from holiday editions');
+forum_assert($deck['specials']['12-25'][0] === 'christmas', 'Include the Christmas edition');
+$all_cases = array_merge($deck['cases'], array_column($deck['specials'], 1));
+$questions = [];
+$arguments = [];
+foreach ($all_cases as $case) {
+    forum_assert(count($case) === 5 && count(array_filter($case, 'trim')) === 5, 'Each question needs two lines per side');
+    $key = strtolower(preg_replace('/[^a-z0-9]/i', '', $case[0]));
+    forum_assert(!isset($questions[$key]), 'Repeated question: ' . $case[0]);
+    $questions[$key] = true;
+    foreach ([$case[1] . ' ' . $case[2], $case[3] . ' ' . $case[4]] as $argument) {
+        forum_assert(!isset($arguments[$argument]), 'Repeated argument: ' . $argument);
+        $arguments[$argument] = true;
+    }
+}
 
 $now = new DateTimeImmutable('now', new DateTimeZone('America/New_York'));
 $yesterday = $now->modify('-1 day')->format('Ymd');

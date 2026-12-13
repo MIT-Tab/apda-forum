@@ -79,3 +79,13 @@ function upcoming_events(): array {
     $today = (new DateTimeImmutable('now', new DateTimeZone('America/New_York')))->format('Ymd');
     return array_values(array_filter($events, fn($event) => $event['end'] > $today));
 }
+
+/** The public schedule also includes league business and non-APDA events. */
+function next_tournament(array $events): ?array {
+    foreach ($events as $event) {
+        if (!preg_match('/^(?:APDA Meeting|Elections)$|\\(Non-Sanctioned\\)/i', $event['name'])) {
+            return $event;
+        }
+    }
+    return null;
+}
