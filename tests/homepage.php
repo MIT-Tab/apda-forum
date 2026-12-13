@@ -1,5 +1,5 @@
 <?php
-use function APDA\Homepage\{calendar_events, calendar_link, event_dates, front_template, next_tournament, upcoming_events};
+use function APDA\Homepage\{calendar_events, calendar_link, event_dates, front_template, is_tournament, upcoming_events};
 
 require_once dirname(__DIR__) . '/integrations/homepage/schedule.php';
 require_once dirname(__DIR__) . '/scripts/deploy/apda-brand.php';
@@ -29,7 +29,7 @@ $entries = calendar_events(str_replace("\n", "\r\n", $feed));
 forum_assert(count($entries) === 2, 'Skip malformed events');
 forum_assert($entries[0]['name'] === 'Winter Invitational', 'Unfold and sort by start date');
 forum_assert($entries[0]['format'] === 'BP, Online' && $entries[0]['invite'] === 'https://example.org/invite', 'Extract format and invitation');
-forum_assert(event_dates($entries[0]) === 'Dec 27 to Jan 4', 'Exclusive end date across years');
+forum_assert(event_dates($entries[0]) === 'Dec 27 – Jan 4', 'Exclusive end date across years');
 forum_assert(event_dates($entries[1]) === 'Jan 8', 'Single day');
 forum_assert(event_dates(['start' => '20270108', 'end' => '20270110']) === 'Jan 8–9', 'Weekend dates');
 
@@ -42,8 +42,8 @@ $shared_weekend = calendar_events("BEGIN:VEVENT\nSUMMARY:APDA Meeting\nDTSTART;V
 forum_assert(array_column($shared_weekend, 'name') === ['Rutgers', 'APDA Meeting'], 'Put the tournament first on a shared weekend');
 
 $other_events = [['name' => 'APDA Meeting'], ['name' => 'Elections'], ['name' => 'Example (Non-Sanctioned)']];
-forum_assert(next_tournament($other_events) === null, 'Do not feature league business as a tournament');
-forum_assert(next_tournament(array_merge($other_events, $entries)) === $entries[0], 'Feature the next sanctioned tournament');
+forum_assert(!array_filter($other_events, 'APDA\\Homepage\\is_tournament'), 'Omit league business and non-sanctioned events from tournament actions');
+forum_assert(is_tournament($entries[0]), 'Include sanctioned tournaments in calendar actions');
 
 $deck = json_decode(file_get_contents(dirname(__DIR__) . '/integrations/homepage/flows.json'), true, 512, JSON_THROW_ON_ERROR);
 forum_assert(count($deck['cases']) === 100, 'Keep 100 standard cases separate from holiday editions');
@@ -104,11 +104,10 @@ $stamp = static function () {
     $GLOBALS['asgarosforum']->version .= '-testrelease';
 };
 add_action('wp_enqueue_scripts', $stamp, 1);
-// A meeting and a tournament often share a weekend. Both belong under
-// one date, with no second listing above the resources.
+// A meeting and a tournament can share dates. Both rows must stand on their own.
 $weekend = ['start' => $today, 'end' => $tomorrow, 'format' => '', 'invite' => ''];
 set_transient('apda_home_calendar_v1', [
-    ['name' => 'Sample Invitational'] + $weekend,
+    ['name' => 'Sample Invitational', 'invite' => 'https://example.org/invite'] + $weekend,
     ['name' => 'APDA Meeting'] + $weekend,
 ], 60);
 add_filter('pre_http_request', $offline);
@@ -125,10 +124,13 @@ foreach (['css', 'js'] as $ext) {
     forum_assert(str_contains($homepage, 'apda-home.' . $ext . '?ver=' . $original_version . '-testrelease'), 'Homepage assets use the deployed version');
 }
 forum_assert(!str_contains($homepage, 'From the Forum') && !str_contains($homepage, 'asgarosforum-widget') && !str_contains($homepage, 'All topics'), 'Keep forum activity off the homepage');
-forum_assert(str_contains($homepage, 'Upcoming Events') && str_contains($homepage, 'Past results'), 'Keep events and results on the homepage');
+forum_assert(str_contains($homepage, 'Upcoming events') && str_contains($homepage, 'Past results'), 'Keep events and results on the homepage');
 forum_assert(substr_count($homepage, 'class="point"') === 4 && substr_count($homepage, 'class="argument"') === 8, 'Render all four arguments without JavaScript');
-forum_assert(substr_count($homepage, 'class="event"') === 2 && substr_count($homepage, '<time datetime=') === 1, 'Group events on the same dates');
-forum_assert(substr_count($homepage, '<strong>Sample Invitational</strong>') === 1 && str_contains($homepage, '>Save date</a>'), 'Show a tournament once with a calendar action');
+forum_assert(substr_count($homepage, '<time datetime=') === 2 && str_contains($homepage, 'APDA Meeting'), 'Give each event a date even on a shared weekend');
+forum_assert(str_contains($homepage, 'href="https://example.org/invite" aria-label="Sample Invitational invite">Sample Invitational</a>'), 'Link to invitations from event names');
+forum_assert(str_contains($homepage, '<details class="calendar">') && str_contains($homepage, APDA\Homepage\SCHEDULE . 'apda.ics'), 'Make the full calendar available without JavaScript');
+forum_assert(substr_count($homepage, 'https://calendar.google.com/calendar/render?') === 1 && str_contains($homepage, "dates=$today%2F$tomorrow"), 'Offer the tournament once in the calendar menu and omit the meeting');
+forum_assert(str_contains($homepage, 'apda-rr-iframe'), 'Preserve the results fallback when its feed is unavailable');
 forum_assert(!str_contains($homepage, 'class="next-date"') && !str_contains($homepage, 'You and a partner debate'), 'Keep the introduction compact');
 
 $GLOBALS['wp_query']->is_preview = true;

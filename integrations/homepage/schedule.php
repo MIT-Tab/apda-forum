@@ -59,7 +59,7 @@ function event_dates(array $event): string {
     if ($start == $last) {
         return $label;
     }
-    return $label . ($start->format('Ym') === $last->format('Ym') ? '–' . $last->format('j') : ' to ' . $last->format('M j'));
+    return $label . ($start->format('Ym') === $last->format('Ym') ? '–' . $last->format('j') : ' – ' . $last->format('M j'));
 }
 
 function upcoming_events(): array {
@@ -84,15 +84,6 @@ function upcoming_events(): array {
 /** The public schedule also includes league business and non-APDA events. */
 function is_tournament(array $event): bool {
     return !preg_match('/^(?:APDA Meeting|Elections)$|\\(Non-Sanctioned\\)/i', $event['name']);
-}
-
-function next_tournament(array $events): ?array {
-    foreach ($events as $event) {
-        if (is_tournament($event)) {
-            return $event;
-        }
-    }
-    return null;
 }
 
 /** Google Calendar uses the same exclusive end date as the all-day feed. */

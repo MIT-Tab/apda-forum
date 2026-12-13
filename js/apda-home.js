@@ -1,3 +1,45 @@
+// Keep the season download and the tournament-specific links in one disclosure.
+(() => {
+    const calendar = document.querySelector('#apda-home .calendar');
+    if (!calendar) return;
+    document.addEventListener('click', event => {
+        if (!calendar.contains(event.target) || event.target.closest('a')) calendar.open = false;
+    });
+    document.addEventListener('focusin', event => {
+        if (!calendar.contains(event.target)) calendar.open = false;
+    });
+    calendar.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && calendar.open) {
+            calendar.open = false;
+            calendar.querySelector('summary').focus();
+        }
+    });
+})();
+
+// Enhance each native Results widget independently. Leave a complete list in
+// place without JavaScript, for an unfamiliar feed layout, or for a single speaker.
+document.querySelectorAll('#apda-home .apda-rr-speakers-wrap').forEach(group => {
+    const list = group.querySelector('.apda-rr-speakers');
+    if (!list || list.children.length < 2) return;
+    const first = list.firstElementChild;
+    const speaker = first.querySelector('.apda-rr-speaker-body');
+    const name = speaker?.querySelector('.apda-rr-person')?.textContent.trim();
+    const profile = first.querySelector('a.apda-rr-speaker');
+    if (!name || !profile) return;
+
+    const details = document.createElement('details');
+    details.className = 'rankings';
+    const summary = document.createElement('summary');
+    const label = document.createElement('span');
+    label.textContent = 'Top speaker';
+    summary.append(label, speaker);
+    profile.className = 'profile';
+    profile.textContent = 'View ' + name + '’s profile';
+    first.remove();
+    details.append(summary, list, profile);
+    group.replaceChildren(details);
+});
+
 // Start with the first argument on each side. Write the second pair
 // in debate order. Without JavaScript the whole sheet stays readable.
 (() => {
