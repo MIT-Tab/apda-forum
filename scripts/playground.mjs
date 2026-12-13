@@ -33,6 +33,8 @@ try {
         if (process.env.FORUM_BROWSER_TESTS === '1') {
             process.env.FORUM_URL = server.serverUrl;
             await import('../tests/browser.mjs');
+            const { testFlows } = await import('../tests/homepage-browser.mjs');
+            await testFlows(server.playground);
         }
     } else {
         const result = await server.playground.run({ code: "<?php require '/wordpress/wp-load.php'; echo get_option('asgarosforum_options')['location'];" });

@@ -81,6 +81,7 @@ require 'includes/forum-widgets.php';
 // Include integration files.
 require 'integrations/integration-results.php';
 require 'integrations/integration-account-login.php';
+require 'integrations/integration-homepage.php';
 
 add_action('plugins_loaded', function() {
     if (defined('myCRED_VERSION') || class_exists('myCRED_Core') || function_exists('mycred')) {
