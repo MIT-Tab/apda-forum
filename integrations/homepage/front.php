@@ -47,7 +47,11 @@ $resources = [
                 <?php require __DIR__ . '/flow.php'; ?>
             </div>
             <nav id="resources" aria-label="Debate resources" tabindex="-1">
-                <span aria-hidden="true">Resources</span>
+                <span aria-hidden="true">Resources
+                    <svg width="50" height="18" viewBox="0 0 50 18">
+                        <path d="M2 11Q23 2 47 9L37 2M47 9L36 15" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                </span>
                 <?php foreach ($resources as [$name, $href]) : ?>
                     <a href="<?php echo esc_url($href); ?>"><?php echo esc_html($name); ?></a>
                 <?php endforeach; ?>
@@ -72,7 +76,12 @@ $resources = [
                                         </svg>
                                     <?php endif; ?>
                                 </time>
-                                <div>
+                                <div class="date-events">
+                                    <?php if (count($group) > 1) : ?>
+                                        <svg class="date-bracket" viewBox="0 0 10 70" preserveAspectRatio="none" aria-hidden="true">
+                                            <path d="M9 1Q2 0 2 3L1 65Q1 69 9 68" stroke="currentColor" fill="none" stroke-width="1.4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+                                        </svg>
+                                    <?php endif; ?>
                                     <?php foreach ($group as $event) : ?>
                                         <?php
                                         $name = preg_replace('/ \(Non-Sanctioned\)$/i', '', $event['name']);

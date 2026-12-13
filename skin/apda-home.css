@@ -5,6 +5,7 @@ body.apda-front {
     --muted: var(--apda-muted, #526478);
     --blue: var(--apda-link, #045fb0);
     --line: var(--apda-line, #d8e1ec);
+    --rule: #98afca;
     margin: 0;
     padding: 0;
     letter-spacing: normal;
@@ -39,7 +40,6 @@ body.apda-front {
 }
 
 #apda-home .paper {
-    --rule: #98afca;
     color: #103865;
     --paper: #fffdf6;
     background: var(--paper);
@@ -49,9 +49,9 @@ html[data-darkmode="dark"] body.apda-front {
     --pen: #a8d3ff;
     --opp: #ffa189;
     --apda-nav-bg: #0b4277;
+    --rule: #66778e;
 }
 html[data-darkmode="dark"] #apda-home .paper {
-    --rule: #66778e;
     --paper: var(--apda-surface);
     color: var(--apda-ink);
 }
@@ -80,8 +80,17 @@ html[data-darkmode="dark"] #apda-home .paper {
     margin-top: clamp(14px, 1.65vw, 28px);
     font-size: clamp(14px, 1.36vw, 19px);
 }
-#apda-home .intro-links a { color: inherit; padding-block: 7px; border-bottom: 1px solid; }
-#apda-home .intro-links a:hover { text-decoration: none; color: var(--blue); border-width: 2px; padding-bottom: 6px; }
+#apda-home .intro-links a { color: inherit; padding-block: 7px; position: relative; }
+#apda-home .intro-links a::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 1px;
+    height: 3px;
+    background: currentColor;
+    clip-path: polygon(0 52%, 30% 12%, 72% 19%, 100% 49%, 100% 76%, 52% 65%, 22% 77%, 0 100%);
+}
+#apda-home .intro-links a:last-child::after { transform: rotate(.65deg); }
+#apda-home .intro-links a:hover { text-decoration: none; color: var(--blue); }
 
 /* Line up five baselines with the paper, even as the sketch changes size. */
 #apda-home .flow { color: var(--pen); position: relative; }
@@ -131,12 +140,16 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
 #resources {
     display: flex;
     align-items: center;
+    position: relative;
     justify-content: space-between;
-    gap: 16px;
+    gap: 14px;
     border-top: 1px solid var(--line);
-    padding-block: 9px;
+    padding-block: 8px;
 }
 #resources span {
+    display: flex;
+    align-items: center;
+    gap: 14px;
     font: 600 clamp(23px, 2vw, 30px)/1 Caveat, cursive;
     color: var(--pen);
     transform: rotate(-2deg);
@@ -178,17 +191,27 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     gap: 12px;
     min-height: 72px;
 }
-#events li { display: grid; grid-template-columns: 76px 1fr; align-items: start; min-height: 78px; padding-block: 16px; }
+#events li { display: grid; grid-template-columns: 80px 1fr; column-gap: 34px; padding-left: 8px; align-items: start; min-height: 78px; padding-block: 16px; }
 #events time { position: relative; justify-self: start; text-wrap: balance; }
 #events time svg {
     position: absolute;
-    inset: -6px -10px;
-    width: calc(100% + 20px);
+    top: -6px;
+    left: -9px;
+    width: calc(100% + 23px);
     height: calc(100% + 12px);
     transform: rotate(-5deg);
 }
 #events .event { display: flex; align-items: baseline; gap: 2px 12px; flex-wrap: wrap; }
-#events .event + .event { margin-top: 16px; }
+#events .date-events { position: relative; }
+#events .date-bracket {
+    position: absolute;
+    top: 7px;
+    left: -15px;
+    height: calc(100% - 14px);
+    width: 9px;
+    color: var(--rule);
+}
+#events .event + .event { margin-top: 10px; }
 #events strong { width: 100%; text-wrap: pretty; }
 #apda-home :is(#events time, .apda-rr-date) {
     color: var(--opp);
@@ -196,13 +219,14 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     font-variant-numeric: tabular-nums;
 }
 #apda-home .apda-rr-place {
-    font: 600 21px/1.05 Caveat, cursive;
     color: var(--opp);
-    transform: rotate(-2deg);
+    font-size: 14px;
 }
 #events strong, #apda-home .post-link { display: block; font-weight: 600; line-height: 1.4; }
 #events small, #apda-home :is(.post-author,.post-date) { font-size: 13px; color: var(--muted); }
-#events a { white-space: nowrap; font-size: 13px; text-decoration: underline; }
+#events a { white-space: nowrap; font-size: 13px; }
+#apda-home :is(#events a, .more, .join-links a) { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+#apda-home :is(#events a, .more, .join-links a):hover { text-decoration-color: currentColor; }
 #events p { padding-top: 20px; }
 #apda-home .more { display: inline-block; padding: 16px 0 6px; font-size: 14px; }
 #apda-home .asgarosforum-widget { font: inherit; }
@@ -222,25 +246,41 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
 #apda-home .apda-rr-card-top { padding-block: 14px; gap: 6px; }
 #apda-home .apda-rr-pill { border: 0; padding: 6px 0; border-radius: 0; font-size: 13px; }
 #apda-home .apda-rr-pill:hover { background: none; text-decoration: underline !important; }
-#apda-home .apda-rr-finals { gap: 16px; padding-block: 16px; }
-@media (min-width: 781px) {
-    #apda-home .apda-rr-finals { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+/* Keep both names on the same line when possible, even in narrow columns. */
+#apda-home .apda-rr-finals {
+    grid-template-columns: minmax(0, 1fr);
+    text-align: center;
+    gap: 14px;
+    padding: 6px 0 14px;
 }
-/* Keep the marking behind the names, including on wrapped lines. */
-#apda-home .apda-rr-award.is-winner { display: block; text-wrap: balance; }
-#apda-home .is-winner .apda-rr-kicker { display: block; margin-bottom: 3px; }
-#apda-home .is-winner .apda-rr-school { display: block; margin-top: 3px; }
-#apda-home .is-winner .apda-rr-person {
-    --marker: #ffcd5375;
-    display: inline;
-    color: var(--pen);
-    font-size: 17px;
-    line-height: 1.4;
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
-    background: linear-gradient(179deg, transparent 56%, var(--marker) 57% 92%, transparent 93%);
+#apda-home .apda-rr-award {
+    flex-direction: row;
+    justify-content: center;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 3px 10px;
 }
-html[data-darkmode="dark"] #apda-home .is-winner .apda-rr-person { background: none; color: #ffd894; }
+#apda-home .apda-rr-award.is-winner {
+    position: relative;
+    justify-self: center;
+    flex-direction: column;
+    align-items: center;
+    padding-inline: 48px;
+    text-wrap: balance;
+}
+#apda-home .is-winner::before, #apda-home .is-winner::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 4px;
+    width: 36px;
+    height: 62px;
+    transform: translateY(-50%);
+    background: url("apda-laurel.svg") center / contain no-repeat;
+}
+#apda-home .is-winner::after { left: auto; right: 4px; transform: translateY(-50%) scaleX(-1); }
+#apda-home .is-winner .apda-rr-person { font-size: 19px; color: var(--pen); }
+#apda-home .apda-rr-speakers-wrap { margin-top: 0; }
 #apda-home .apda-rr-speakers { grid-template-columns: 1fr; gap: 12px; }
 #apda-home .apda-rr-speaker-body { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 #apda-home .apda-rr-speakers-head { margin-bottom: 12px; }
@@ -249,7 +289,7 @@ html[data-darkmode="dark"] #apda-home .is-winner .apda-rr-person { background: n
 
 #apda-home .join { padding: 38px 0; border-block: 1px solid var(--line); background: none; }
 #apda-home .join-links { display: flex; gap: 8px 26px; flex-wrap: wrap; }
-#apda-home .join-links a { text-decoration: underline; font-size: 15px; }
+#apda-home .join-links a { font-size: 15px; }
 #apda-home .speeches {
     margin: 0;
     text-align: center;
@@ -271,7 +311,7 @@ html[data-darkmode="dark"] #apda-home .is-winner .apda-rr-person { background: n
 #apda-home .speeches li:is(:nth-child(2), :nth-child(4), :nth-child(5)), #apda-home .speeches svg { color: var(--opp); }
 #apda-home .speeches svg { display: block; width: 100%; font-size: 33px; }
 #apda-home .join .home-width { display: grid; grid-template-columns: .95fr 1.05fr; gap: 6%; align-items: center; }
-#apda-home .join p { margin: 10px 0 14px; line-height: 1.6; }
+#apda-home .join p { margin: 10px 0 14px; line-height: 1.6; text-wrap: pretty; }
 .apda-front .home-footer { display: flex; flex-wrap: wrap; gap: 14px 24px; padding: 28px 0; font-size: 14px; color: var(--muted); }
 .apda-front .home-footer span { margin-right: auto; }
 #apda-home .apda-rr-card-top, #apda-home .bulletin .apda-rr-speaker-body { letter-spacing: normal; }
@@ -284,8 +324,23 @@ html[data-darkmode="dark"] #apda-home .is-winner .apda-rr-person { background: n
 }
 @media (max-width: 800px) {
     #apda-home .join .home-width { gap: 24px; }
-    #resources span { display: none; }
-    #resources { display: grid; grid-template-columns: repeat(3,auto); gap: 0; justify-content: space-between; justify-items: start; padding-block: 3px; }
+    #resources {
+        display: grid;
+        grid-template-columns: repeat(3, auto);
+        gap: 0;
+        margin-top: 14px;
+        justify-content: space-between;
+        justify-items: start;
+        padding-block: 14px 3px;
+    }
+    #resources span {
+        position: absolute;
+        top: 0;
+        padding-right: 12px;
+        transform: translateY(-55%) rotate(-2deg);
+        background: var(--paper);
+    }
+    #resources span svg { display: none; }
     #apda-home .margin-marks span { display: none; }
 }
 @media (max-width: 700px) {

@@ -35,7 +35,7 @@ $case = $flows['cases'][0];
         </defs>
         <g class="notes">
             <text class="motion" x="270" y="41"><?php echo esc_html($case[0]); ?></text>
-            <path class="stroke" d="M267 56Q268 115 271 158L271 229"/>
+            <path class="stroke" d="M268 96Q268 125 271 158L271 229"/>
             <g class="gov">
                 <text x="122" y="84">Gov</text>
                 <path class="stroke" d="M85 90q33-6 77-3l-42 3"/>
@@ -49,7 +49,7 @@ $case = $flows['cases'][0];
                 <?php foreach ($case[2] as $row => $line) : ?>
                     <text class="argument" x="418" y="<?php echo 127 + $row * 42; ?>"><?php echo esc_html($line); ?></text>
                 <?php endforeach; ?>
-                <path class="stroke reply" d="M234 166Q264 141 301 164l-8-12m8 12-15 1"/>
+                <path class="stroke reply" d="M222 80Q266 54 319 77l-9-13m9 13-16 1"/>
                 <path class="stroke underline" d="M346 223q62-8 147-3-64 0-119 6"/>
             </g>
         </g>
