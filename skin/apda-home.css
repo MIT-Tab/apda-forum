@@ -346,7 +346,7 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
 @media (max-width: 700px) {
     /* Run the masthead and ruled sheet to the screen edges without
        changing the text column or the width of the animation. */
-    #apda-home .paper { overflow: clip; --paper: var(--apda-surface, #f1f5fa); }
+    #apda-home .paper { overflow: clip; --paper: #fff; }
     #apda-home .opening { grid-template-columns: 1fr; justify-items: center; padding: 0; }
     #apda-home .opening h1 { font-size: min(9.15vw, 48px); }
     #apda-home .opening > div { position: relative; isolation: isolate; width: min(100%, 432px); }
@@ -356,15 +356,16 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
         z-index: -1;
         inset: 0 -50vw;
     }
-    #apda-home .opening > div:first-child { padding-block: 25px 22px; color: #fff; }
-    #apda-home .opening > div:first-child::before { background: #103865; bottom: -16px; }
+    #apda-home .opening > div:first-child { padding-block: 25px 22px; }
+    #apda-home .opening > div:first-child::before { background: #ebf2fa; bottom: -16px; }
+    html[data-darkmode="dark"] #apda-home .opening > div:first-child::before { background: #103865; }
     #apda-home .intro-links { gap: 20px; margin-top: 10px; }
-    #apda-home .intro-links a:hover { color: #cce5ff; }
     #apda-home .intro-links a:focus-visible { outline-color: currentColor; }
     #apda-home .flow { padding-block: 14px 16px; }
     #apda-home .flow::before {
         transform: rotate(var(--sheet-angle));
-        background: var(--apda-surface-hover, #fffaec);
+        background: var(--apda-surface-hover, #fdf5df);
+        border-top: 1px solid var(--apda-line, #e2decb);
         border-bottom: 1px solid var(--apda-line, #d6d1be);
     }
     #apda-home .flow[data-edition="christmas"] { padding-top: 54px; }
