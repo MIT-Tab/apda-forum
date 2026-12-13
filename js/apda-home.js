@@ -1,24 +1,3 @@
-(() => {
-    const lists = document.querySelectorAll('#apda-home #events ul');
-    if (lists.length < 2) return;
-
-    const controls = document.querySelector('#apda-home .event-controls');
-    const [previous, next] = controls.querySelectorAll('button');
-    let current = 0;
-    function show(index) {
-        lists[current].hidden = true;
-        current = index;
-        lists[current].hidden = false;
-        controls.querySelector('.event-page').textContent = (current + 1) + ' / ' + lists.length;
-        previous.disabled = current === 0;
-        next.disabled = current === lists.length - 1;
-    }
-    previous.addEventListener('click', () => show(current - 1));
-    next.addEventListener('click', () => show(current + 1));
-    show(0);
-    controls.hidden = false;
-})();
-
 // The flow is readable in pencil from the start. Follow the shape of each
 // letter in ink, including crossbars, dots and pen lifts between strokes.
 (() => {
@@ -189,16 +168,18 @@
 
     function showCase() {
         current = nextCase();
-        const [question, a, b, c, d] = current;
-        sheet.querySelector('title').textContent = `${question} Government: ${a} ${b}. Opposition: ${c} ${d}.`;
+        const [question, gov, opp] = current;
+        sheet.querySelector('title').textContent = `${question} Government: ${gov.join(' ')}. Opposition: ${opp.join(' ')}.`;
+        const words = current.flat();
         lines.forEach((line, i) => {
-            line.textContent = current[i];
+            line.textContent = words[i];
             line.style.fontSize = '';
         });
-        // Fit the actual glyphs, leaving room for the arrow and the divider.
+        // Use the same size for both sides, leaving room for the reply arrow.
+        const widths = Array.from(lines, line => line.getComputedTextLength());
+        const argumentScale = 212 / Math.max(...widths.slice(1));
         lines.forEach((line, i) => {
-            const limit = i === 0 ? 515 : 191;
-            const ratio = limit / line.getComputedTextLength();
+            const ratio = i === 0 ? 515 / widths[0] : argumentScale;
             if (ratio < 1) line.style.fontSize = parseFloat(getComputedStyle(line).fontSize) * ratio + 'px';
         });
         holdStart = undefined;

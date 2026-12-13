@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// Each case has a question, two lines for Government and two for Opposition.
+// Each case has a question, three lines for Government and three for Opposition.
 // Render the first case in full even without a script or a connection to a feed.
 $flows = json_decode(file_get_contents(__DIR__ . '/flows.json'), true);
 $case = $flows['cases'][0];
@@ -27,11 +27,11 @@ $case = $flows['cases'][0];
             <ellipse cx="135" cy="28" rx="4" ry="7"/><ellipse cx="405" cy="28" rx="4" ry="7"/>
         </g>
     </svg>
-    <svg class="sheet" viewBox="0 0 540 222" role="img" aria-labelledby="flow-title">
-        <title id="flow-title"><?php echo esc_html("$case[0] Government: $case[1] $case[2]. Opposition: $case[3] $case[4]."); ?></title>
-        <path class="ruling" d="M0 53H540M0 102H540M0 151H540M0 200H540"/>
+    <svg class="sheet" viewBox="0 0 540 239" role="img" aria-labelledby="flow-title">
+        <title id="flow-title"><?php echo esc_html($case[0] . ' Government: ' . implode(' ', $case[1]) . '. Opposition: ' . implode(' ', $case[2]) . '.'); ?></title>
+        <path class="ruling" d="M0 49H540M0 91H540M0 133H540M0 175H540M0 217H540"/>
         <defs>
-            <mask id="flow-ink" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="540" height="222"/>
+            <mask id="flow-ink" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="540" height="239"/>
         </defs>
         <g class="pen" display="none" fill="currentColor">
             <path d="M0 1l-4-13 2-3h4l2 3Z" fill="#c38c3f"/>
@@ -43,21 +43,23 @@ $case = $flows['cases'][0];
         <use class="draft" href="#flow-words" aria-hidden="true"/>
         <g class="notes">
             <g id="flow-words">
-                <text class="motion" x="270" y="43"><?php echo esc_html($case[0]); ?></text>
-                <path class="stroke" d="M267 62Q268 115 271 158L271 211"/>
+                <text class="motion" x="270" y="41"><?php echo esc_html($case[0]); ?></text>
+                <path class="stroke" d="M267 56Q268 115 271 158L271 229"/>
                 <g class="gov">
-                    <text x="133" y="95">Gov</text>
-                    <path class="stroke" d="M96 101q33-6 77-3l-42 3"/>
-                    <text class="argument" x="133" y="145"><?php echo esc_html($case[1]); ?></text>
-                    <text class="argument" x="133" y="194"><?php echo esc_html($case[2]); ?></text>
+                    <text x="122" y="84">Gov</text>
+                    <path class="stroke" d="M85 90q33-6 77-3l-42 3"/>
+                    <?php foreach ($case[1] as $row => $line) : ?>
+                        <text class="argument" x="122" y="<?php echo 127 + $row * 42; ?>"><?php echo esc_html($line); ?></text>
+                    <?php endforeach; ?>
                 </g>
                 <g class="opp">
-                    <text x="406" y="95">Opp</text>
-                    <path class="stroke" d="M372 101q28-6 72-1"/>
-                    <text class="argument" x="406" y="145"><?php echo esc_html($case[3]); ?></text>
-                    <text class="argument" x="406" y="194"><?php echo esc_html($case[4]); ?></text>
-                    <path class="stroke reply" d="M234 136Q264 111 301 134l-8-12m8 12-15 1"/>
-                    <path class="stroke underline" d="M335 206q62-8 147-3-64 0-119 6"/>
+                    <text x="418" y="84">Opp</text>
+                    <path class="stroke" d="M384 90q28-6 72-1"/>
+                    <?php foreach ($case[2] as $row => $line) : ?>
+                        <text class="argument" x="418" y="<?php echo 127 + $row * 42; ?>"><?php echo esc_html($line); ?></text>
+                    <?php endforeach; ?>
+                    <path class="stroke reply" d="M234 166Q264 141 301 164l-8-12m8 12-15 1"/>
+                    <path class="stroke underline" d="M346 223q62-8 147-3-64 0-119 6"/>
                 </g>
             </g>
         </g>

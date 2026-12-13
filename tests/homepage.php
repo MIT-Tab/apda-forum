@@ -1,5 +1,5 @@
 <?php
-use function APDA\Homepage\{calendar_events, event_dates, front_template, next_tournament, upcoming_events};
+use function APDA\Homepage\{calendar_events, calendar_link, event_dates, front_template, next_tournament, upcoming_events};
 
 require_once dirname(__DIR__) . '/integrations/homepage/schedule.php';
 require_once dirname(__DIR__) . '/scripts/deploy/apda-brand.php';
@@ -29,9 +29,13 @@ $entries = calendar_events(str_replace("\n", "\r\n", $feed));
 forum_assert(count($entries) === 2, 'Skip malformed events');
 forum_assert($entries[0]['name'] === 'Winter Invitational', 'Unfold and sort by start date');
 forum_assert($entries[0]['format'] === 'BP, Online' && $entries[0]['invite'] === 'https://example.org/invite', 'Extract format and invitation');
-forum_assert(event_dates($entries[0]) === 'Dec 27 – Jan 4', 'Exclusive end date across years');
+forum_assert(event_dates($entries[0]) === 'Dec 27 to Jan 4', 'Exclusive end date across years');
 forum_assert(event_dates($entries[1]) === 'Jan 8', 'Single day');
 forum_assert(event_dates(['start' => '20270108', 'end' => '20270110']) === 'Jan 8–9', 'Weekend dates');
+
+parse_str(parse_url(calendar_link($entries[0]), PHP_URL_QUERY), $params);
+forum_assert($params['dates'] === '20261227/20270105', 'Keep the all-day event end exclusive');
+forum_assert($params['text'] === 'APDA – Winter Invitational', 'Include the tournament name in the calendar entry');
 
 $other_events = [['name' => 'APDA Meeting'], ['name' => 'Elections'], ['name' => 'Example (Non-Sanctioned)']];
 forum_assert(next_tournament($other_events) === null, 'Do not feature league business as a tournament');
@@ -44,11 +48,13 @@ $all_cases = array_merge($deck['cases'], array_column($deck['specials'], 1));
 $questions = [];
 $arguments = [];
 foreach ($all_cases as $case) {
-    forum_assert(count($case) === 5 && count(array_filter($case, 'trim')) === 5, 'Each question needs two lines per side');
+    forum_assert(count($case) === 3 && trim($case[0]) !== '', 'Each flow needs a motion and two sides');
     $key = strtolower(preg_replace('/[^a-z0-9]/i', '', $case[0]));
     forum_assert(!isset($questions[$key]), 'Repeated question: ' . $case[0]);
     $questions[$key] = true;
-    foreach ([$case[1] . ' ' . $case[2], $case[3] . ' ' . $case[4]] as $argument) {
+    foreach ([$case[1], $case[2]] as $lines) {
+        forum_assert(count($lines) === 3 && count(array_filter($lines, 'trim')) === 3, 'Each side needs three lines');
+        $argument = implode(' ', $lines);
         forum_assert(!isset($arguments[$argument]), 'Repeated argument: ' . $argument);
         $arguments[$argument] = true;
     }
@@ -86,6 +92,25 @@ update_option('page_on_front', $front_id);
 $GLOBALS['wp_query'] = new WP_Query(['page_id' => $front_id]);
 forum_assert(front_template('default.php') === dirname(__DIR__) . '/integrations/homepage/front.php', 'APDA front page uses new template');
 forum_assert(wp_style_is('apda-home', 'enqueued') && wp_script_is('apda-home', 'enqueued'), 'Homepage assets registered');
+// A meeting and a tournament often share a weekend. Both belong under
+// one date, with no second listing above the resources.
+$weekend = ['start' => $today, 'end' => $tomorrow, 'format' => '', 'invite' => ''];
+set_transient('apda_home_calendar_v1', [
+    ['name' => 'APDA Meeting'] + $weekend,
+    ['name' => 'Sample Invitational'] + $weekend,
+], 60);
+add_filter('pre_http_request', $offline);
+$homepage = (static function () {
+    ob_start();
+    require dirname(__DIR__) . '/integrations/homepage/front.php';
+    return ob_get_clean();
+})();
+remove_filter('pre_http_request', $offline);
+delete_transient('apda_home_calendar_v1');
+forum_assert(substr_count($homepage, 'class="event"') === 2 && substr_count($homepage, '<time datetime=') === 1, 'Group events on the same dates');
+forum_assert(substr_count($homepage, '<strong>Sample Invitational</strong>') === 1 && str_contains($homepage, '>Save date</a>'), 'Show a tournament once with a calendar action');
+forum_assert(!str_contains($homepage, 'Next APDA tournament') && !str_contains($homepage, 'You and a partner debate'), 'Keep the introduction compact');
+
 $GLOBALS['wp_query']->is_preview = true;
 forum_assert(front_template('default.php') === 'default.php', 'Leave editor previews untouched');
 $GLOBALS['wp_query'] = new WP_Query(['page_id' => get_option('asgarosforum_options')['location']]);

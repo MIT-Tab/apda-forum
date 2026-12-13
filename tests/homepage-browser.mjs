@@ -25,7 +25,21 @@ export async function testFlows(playground) {
         await expect(page.locator('.flow.running')).toBeVisible();
         const motion = page.locator('.motion');
         const pen = page.locator('.pen');
-        const first = await motion.textContent();
+        const readCase = () => page.evaluate(() => {
+            const text = document.querySelector('.motion').textContent;
+            const sides = ['gov', 'opp'].map(side =>
+                Array.from(document.querySelectorAll('.' + side + ' .argument'), line => line.textContent).join(' '));
+            const title = text + ' Government: ' + sides[0] + '. Opposition: ' + sides[1] + '.';
+            if (title !== document.querySelector('#flow-title').textContent) throw new Error('Mismatched flow title: ' + text);
+            for (const line of document.querySelectorAll('.motion, .argument')) {
+                const {x, width} = line.getBBox();
+                const left = line.closest('.opp') ? 302 : 0;
+                const right = line.closest('.gov') ? 236 : 540;
+                if (x < left || x + width > right) throw new Error('Flow text out of bounds: ' + text);
+            }
+            return text;
+        });
+        const first = await readCase();
         const start = await pen.getAttribute('transform');
         await page.clock.fastForward(59000);
         await expect(pen).toBeVisible();
@@ -37,6 +51,7 @@ export async function testFlows(playground) {
         await page.clock.fastForward(200);
         await expect(motion).toHaveText(/gifts or coal/);
         await expect(page.locator('.lights')).toBeVisible();
+        await readCase();
 
         await expect(page.locator('.flow button')).toHaveCount(0);
         await page.emulateMedia({reducedMotion: 'reduce'});
@@ -52,17 +67,7 @@ export async function testFlows(playground) {
         for (let i = 1; i < 100; i++) {
             await page.clock.fastForward(60050);
             await page.clock.fastForward(30000);
-            const question = await page.evaluate(() => {
-                const text = document.querySelector('.motion').textContent;
-                for (const line of document.querySelectorAll('.motion, .argument')) {
-                    const {x, width} = line.getBBox();
-                    const left = line.closest('.opp') ? 302 : 0;
-                    const right = line.closest('.gov') ? 236 : 540;
-                    if (x < left || x + width > right) throw new Error('Flow text out of bounds: ' + text);
-                }
-                return text;
-            });
-            cases.add(question);
+            cases.add(await readCase());
         }
         expect(cases.size).toBe(100);
         expect(errors).toEqual([]);
