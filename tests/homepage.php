@@ -98,7 +98,12 @@ update_option('show_on_front', 'page');
 update_option('page_on_front', $front_id);
 $GLOBALS['wp_query'] = new WP_Query(['page_id' => $front_id]);
 forum_assert(front_template('default.php') === dirname(__DIR__) . '/integrations/homepage/front.php', 'APDA front page uses new template');
-forum_assert(wp_style_is('apda-home', 'enqueued') && wp_script_is('apda-home', 'enqueued'), 'Homepage assets registered');
+// Simulate the deployment guard's early version stamp before WordPress prints either URL.
+$original_version = $GLOBALS['asgarosforum']->version;
+$stamp = static function () {
+    $GLOBALS['asgarosforum']->version .= '-testrelease';
+};
+add_action('wp_enqueue_scripts', $stamp, 1);
 // A meeting and a tournament often share a weekend. Both belong under
 // one date, with no second listing above the resources.
 $weekend = ['start' => $today, 'end' => $tomorrow, 'format' => '', 'invite' => ''];
@@ -113,7 +118,12 @@ $homepage = (static function () {
     return ob_get_clean();
 })();
 remove_filter('pre_http_request', $offline);
+remove_action('wp_enqueue_scripts', $stamp, 1);
+$GLOBALS['asgarosforum']->version = $original_version;
 delete_transient('apda_home_calendar_v1');
+foreach (['css', 'js'] as $ext) {
+    forum_assert(str_contains($homepage, 'apda-home.' . $ext . '?ver=' . $original_version . '-testrelease'), 'Homepage assets use the deployed version');
+}
 forum_assert(substr_count($homepage, 'class="point"') === 4 && substr_count($homepage, 'class="argument"') === 8, 'Render all four arguments without JavaScript');
 forum_assert(substr_count($homepage, 'class="event"') === 2 && substr_count($homepage, '<time datetime=') === 1, 'Group events on the same dates');
 forum_assert(substr_count($homepage, '<strong>Sample Invitational</strong>') === 1 && str_contains($homepage, '>Save date</a>'), 'Show a tournament once with a calendar action');
