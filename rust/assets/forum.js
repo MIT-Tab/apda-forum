@@ -1,4 +1,11 @@
 (() => {
+  // A restored history entry can still show the colors from before a visit.
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && document.querySelector('.topic-element, .forum-poster-topic, .af-row .forum-title[href^="/forum/topic/"]')) {
+      window.location.reload();
+    }
+  });
+
   // Unified APDA top nav, mobile drawer, and dark/light theme sync live in /forum/assets/apda-nav.js.
   document.addEventListener('DOMContentLoaded', () => {
     // Classic Asgaros mobile forum sub-menu toggle

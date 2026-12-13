@@ -8,6 +8,7 @@ pub mod options;
 pub mod permissions;
 pub mod php_serialize;
 pub mod reactions;
+mod read_markers;
 pub mod results_profile;
 pub mod web;
 
@@ -50,6 +51,7 @@ pub struct AppState {
     pub overview_cache: Cache<String, OverviewData>,
     pub forum_cache: Cache<String, Option<ForumViewData>>,
     pub members_cache: Cache<String, MembersData>,
+    readers: read_markers::ReaderCache,
     pub count_views_async: bool,
 }
 
@@ -85,6 +87,7 @@ impl AppState {
                 .max_capacity(64)
                 .time_to_live(Duration::from_secs(60))
                 .build(),
+            readers: Default::default(),
             count_views_async: true,
         }
     }
@@ -120,6 +123,7 @@ impl AppState {
                 .max_capacity(64)
                 .time_to_live(Duration::from_secs(60))
                 .build(),
+            readers: Default::default(),
             count_views_async: false,
         }
     }

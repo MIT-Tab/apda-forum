@@ -25,7 +25,7 @@ use crate::{
     permissions, reactions,
 };
 
-const ASSET_VERSION: &str = "6";
+const ASSET_VERSION: &str = "7";
 
 const APDA_NAV_CSS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.css");
 const APDA_NAV_JS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.js");
@@ -553,6 +553,12 @@ async fn overview(
         }
     };
 
+    let latest = overview_data
+        .categories
+        .iter()
+        .flat_map(|cat| &cat.forums)
+        .filter_map(|f| Some((f.last_topic_id?, f.last_post_id?, f.last_post_date.as_str())));
+    let read_topics = read_topics(&state, user.as_ref(), latest).await;
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
     render_template(
         "overview.html",
@@ -569,6 +575,7 @@ async fn overview(
             active_tab => "overview",
             breadcrumbs => vec![Breadcrumb { label: "Forum".into(), url: None }],
             overview => overview_data,
+            read_topics => read_topics,
         },
     )
 }
@@ -576,6 +583,43 @@ async fn overview(
 #[derive(Deserialize, Default)]
 struct PageQuery {
     part: Option<i64>,
+}
+
+// Apply the viewer's history after looking up the shared page, without caching
+// one reader's colors for everyone else or sending their whole history to HTML.
+async fn read_topics<'a>(
+    state: &AppState,
+    user: Option<&CurrentUser>,
+    latest: impl Iterator<Item = (i64, i64, &'a str)>,
+) -> Vec<i64> {
+    let Some(u) = user else { return Vec::new() };
+    let Ok(reader) = state.readers.get(&state.db, u.id).await else {
+        return Vec::new();
+    };
+    let history = reader.lock().await;
+    latest
+        .filter_map(|(tid, pid, date)| history.is_read(tid, pid, date).then_some(tid))
+        .collect()
+}
+
+// Search and Activity may show older posts. Use the latest reply to color the thread.
+async fn result_read_topics(
+    state: &AppState,
+    user: Option<&CurrentUser>,
+    tids: Vec<i64>,
+) -> Vec<i64> {
+    if user.is_none() || tids.is_empty() {
+        return Vec::new();
+    }
+    let latest = forum_reads::latest_replies(&state.db, tids)
+        .await
+        .unwrap_or_default();
+    read_topics(
+        state,
+        user,
+        latest.iter().map(|(t, p, d)| (*t, *p, d.as_str())),
+    )
+    .await
 }
 
 async fn forum_view(
@@ -642,6 +686,13 @@ async fn forum_view(
         }
     };
 
+    let latest = data
+        .sticky_topics
+        .iter()
+        .chain(&data.topics)
+        .map(|t| (t.id, t.last_post_id, t.last_post_date.as_str()));
+    let read_topics = read_topics(&state, user.as_ref(), latest).await;
+
     let can_create_topic = permissions::can_create_topic(
         &snapshot,
         data.forum.parent_id,
@@ -686,12 +737,14 @@ async fn forum_view(
             data => data,
             pagination => pagination,
             can_create_topic => can_create_topic,
+            read_topics => read_topics,
         },
     )
 }
 
 async fn topic_view(
     State(state): State<AppState>,
+    method: axum::http::Method,
     headers: HeaderMap,
     uri: OriginalUri,
     Path(slug): Path<String>,
@@ -719,23 +772,31 @@ async fn topic_view(
         }
     };
 
-    // Increment topic views & mark read asynchronously when configured (non-blocking!).
-    if snapshot.options.count_topic_views && state.count_views_async {
+    // Speculative navigation must not change the reader’s history or view counts.
+    let prefetch = method != axum::http::Method::GET
+        || ["sec-purpose", "purpose"].iter().any(|name| {
+            headers
+                .get(*name)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.contains("prefetch"))
+        });
+    if !prefetch && snapshot.options.count_topic_views && state.count_views_async {
         let db = state.db.clone();
         let tid = topic.id;
         tokio::spawn(async move {
             let _ = forum_writes::increment_topic_views(&db, tid).await;
         });
     }
-    if let Some(ref u) = user
-        && state.count_views_async
+    // Complete the read before the browser can navigate back to the list.
+    if !prefetch
+        && let Some(u) = &user
+        && let Ok(reader) = state.readers.get(&state.db, u.id).await
     {
-        let db = state.db.clone();
-        let uid = u.id;
-        let tid = topic.id;
-        tokio::spawn(async move {
-            let _ = forum_writes::mark_topic_read(&db, uid, tid).await;
-        });
+        let _ = reader
+            .lock()
+            .await
+            .mark_topic(&state.db, u.id, topic.id, topic.last_post_id)
+            .await;
     }
 
     let breadcrumbs = vec![
@@ -820,6 +881,12 @@ async fn activity_view(
         }
     };
     let pagination = Pagination::new("/forum/activity/", data.page, data.total_pages);
+    let read_topics = result_read_topics(
+        &state,
+        user.as_ref(),
+        data.items.iter().map(|item| item.topic_id).collect(),
+    )
+    .await;
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
     render_template(
         "activity.html",
@@ -838,6 +905,7 @@ async fn activity_view(
                 Breadcrumb { label: "Forum".into(), url: Some("/forum/".into()) },
                 Breadcrumb { label: "Activity".into(), url: None },
             ],
+            read_topics => read_topics,
             data => data,
             pagination => pagination,
         },
@@ -961,6 +1029,12 @@ async fn search_view(
         format!("/forum/search/?{query_base}")
     };
     let pagination = Pagination::new(&search_base, data.page, data.total_pages);
+    let read_topics = result_read_topics(
+        &state,
+        user.as_ref(),
+        data.results.iter().map(|item| item.topic_id).collect(),
+    )
+    .await;
     let (login_url, logout_url) = base_urls(&state, &snapshot, &uri);
     render_template(
         "search.html",
@@ -979,6 +1053,7 @@ async fn search_view(
                 Breadcrumb { label: "Forum".into(), url: Some("/forum/".into()) },
                 Breadcrumb { label: "Search".into(), url: None },
             ],
+            read_topics => read_topics,
             data => data,
             pagination => pagination,
             query_base => query_base,
@@ -1064,8 +1139,15 @@ async fn mark_all_read_post(
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let _ = forum_writes::mark_all_read(&state.db, u.id).await;
-    Redirect::to("/forum/unread/").into_response()
+    if let Ok(reader) = state.readers.get(&state.db, u.id).await
+        && reader.lock().await.mark_all(&state.db, u.id).await.is_ok()
+    {
+        return Redirect::to("/forum/unread/").into_response();
+    }
+    html_response(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Could not mark topics read.".to_owned(),
+    )
 }
 
 #[derive(Deserialize, Default)]

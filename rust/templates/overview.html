@@ -59,7 +59,7 @@
     </div>
     <div class="forum-poster">
       {% if f.last_topic_slug %}
-      Last post: <a class="forum-poster-topic" href="/forum/topic/{{ f.last_topic_slug }}/">{{ f.last_topic_name }}</a>
+      Last post: <a class="forum-poster-topic{% if f.last_topic_id in read_topics %} is-read{% endif %}" href="/forum/topic/{{ f.last_topic_slug }}/">{{ f.last_topic_name }}</a>
       <span>{{ f.last_post_rel }} &middot; <a href="/forum/profile/{{ f.last_author_slug }}/"{% if f.last_author_color %} style="color:{{ f.last_author_color }};font-weight:600"{% endif %}>{{ f.last_author_name }}</a></span>
       {% else %}
       <span>No posts yet</span>

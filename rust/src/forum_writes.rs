@@ -4,7 +4,7 @@
 //! PHP-serialized uploads and unread maps) so WordPress wp-admin, backups,
 //! and the PHP plugin stay 100% compatible.
 
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
 use chrono::{NaiveDateTime, Utc};
 use sqlx::Row;
@@ -564,47 +564,6 @@ pub async fn upsert_usermeta(
         .await?;
     }
     Ok(())
-}
-
-pub async fn mark_all_read(db: &Db, user_id: i64) -> Result<(), sqlx::Error> {
-    let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    upsert_usermeta(db, user_id, "asgarosforum_unread_cleared", &now).await?;
-    upsert_usermeta(db, user_id, "asgarosforum_unread_topics", "a:0:{}").await?;
-    Ok(())
-}
-
-pub async fn mark_topic_read(db: &Db, user_id: i64, topic_id: i64) -> Result<(), sqlx::Error> {
-    let um = db.table("usermeta");
-    let raw = crate::db::raw_scalar::<String>(format!(
-        "SELECT meta_value FROM {um} WHERE user_id = ? AND meta_key = 'asgarosforum_unread_topics' LIMIT 1"
-    ))
-    .bind(user_id)
-    .fetch_optional(&db.pool)
-    .await?;
-
-    let mut map: BTreeMap<i64, String> = BTreeMap::new();
-    if let Some(s) = raw
-        && let Some(parsed) = php_serialize::unserialize(&s)
-        && let Some(entries) = parsed.as_array()
-    {
-        for (k, v) in entries {
-            if let (Some(tid), Some(dt)) = (k.as_i64(), v.as_str()) {
-                map.insert(tid, dt.to_owned());
-            }
-        }
-    }
-    let now = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    map.insert(topic_id, now);
-    // Keep map bounded to latest 500 topics
-    while map.len() > 500 {
-        if let Some(first_key) = map.keys().next().copied() {
-            map.remove(&first_key);
-        } else {
-            break;
-        }
-    }
-    let encoded = php_serialize::serialize_int_map(&map);
-    upsert_usermeta(db, user_id, "asgarosforum_unread_topics", &encoded).await
 }
 
 pub async fn increment_topic_views(db: &Db, topic_id: i64) -> Result<(), sqlx::Error> {

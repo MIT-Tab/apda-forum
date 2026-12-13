@@ -11,11 +11,12 @@
 :root{
   --apda-navy:#09223b;
   --apda-navy-2:#103253;
-  --apda-forum-bar:#0f2b48;
-  --apda-cat-bg:#0f2b48;
+  --apda-forum-bar:#285a9e;
+  --apda-cat-bg:var(--apda-forum-bar);
   --apda-blue:#045fb0;
   --apda-blue-hover:#034d90;
   --apda-icon:#1d6ec2;
+  --thread-read:#61666d;
   --apda-bg:#f4f7fb;
   --apda-surface:#ffffff;
   --apda-surface-alt:#f6f8fb;
@@ -36,11 +37,12 @@
 html[data-darkmode="dark"]{
   --apda-navy:#172e49;
   --apda-navy-2:#1c3654;
-  --apda-forum-bar:#172e49;
-  --apda-cat-bg:#172e49;
+  --apda-forum-bar:#214880;
+  --apda-cat-bg:var(--apda-forum-bar);
   --apda-blue:#4da3ff;
   --apda-blue-hover:#78b9ff;
   --apda-icon:#6cb4ff;
+  --thread-read:#a6abb2;
   --apda-bg:#10151d;
   --apda-surface:#19212c;
   --apda-surface-alt:#202b38;
@@ -156,6 +158,7 @@ a:hover{text-decoration:underline}
 }
 
 @media (max-width:768px){
+  .af-shell{padding-inline:0}
   #forum-header{flex-direction:column;align-items:stretch;gap:8px;padding:10px 12px}
   #forum-navigation-mobile-btn{display:inline-flex}
   #forum-navigation{display:none;flex-direction:column;align-items:stretch;padding-top:4px;border-top:1px solid rgba(255,255,255,.14)}
@@ -176,7 +179,7 @@ a:hover{text-decoration:underline}
 #forum-breadcrumbs a{color:var(--apda-muted);font-weight:500;display:inline-flex;align-items:center;gap:4px}
 #forum-breadcrumbs a:hover{color:var(--apda-link)}
 .af-page-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
-.main-title{margin:0;font-size:25px;font-weight:700;line-height:1.25;color:var(--apda-text)}
+.main-title{margin:0;font-family:Gelasio,Georgia,serif;font-size:clamp(25px,3vw,31px);font-weight:400;letter-spacing:-.02em;line-height:1.25;color:var(--apda-text)}
 .af-page-sub{margin:3px 0 0;font-size:13.5px;color:var(--apda-muted)}
 
 /* Buttons */
@@ -252,6 +255,11 @@ a:hover{text-decoration:underline}
 .forum-stats strong{color:var(--apda-text)}
 .forum-poster{font-size:12.5px;color:var(--apda-muted);min-width:0;line-height:1.45}
 .forum-poster-topic{display:block;font-weight:600;color:var(--apda-link);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.topic-element.is-read .topic-status-icon,
+.topic-element.is-read .topic-title,
+.af-row.is-read .forum-title,
+.forum-poster-topic.is-read{color:var(--thread-read);font-weight:500}
 
 /* Simple 3-col row for activity/search/members without icon col */
 .af-row{
