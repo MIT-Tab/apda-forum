@@ -32,29 +32,26 @@ $describe = static function (array $side): string {
     </svg>
     <svg class="sheet" viewBox="0 0 540 259" role="img" aria-labelledby="flow-title">
         <title id="flow-title"><?php echo esc_html($case[0] . ' Government: ' . $describe($case[1]) . '. Opposition: ' . $describe($case[2]) . '.'); ?></title>
-        <path class="ruling" d="M0 45H540M0 85H540M0 125H540M0 161H540M0 207H540M0 243H540"/>
+        <g class="ruling">
+            <path d="M0 46H540M0 85H540M0 250H540"/>
+            <path class="note-line" d="M0 123H540M0 160H540M0 205H540M0 241H540"/>
+            <path class="edge" d="M268 46V250M272 46V250"/>
+        </g>
         <defs>
             <mask id="flow-ink" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="540" height="259"/>
         </defs>
         <g class="notes">
-            <text class="motion" x="270" y="37"><?php echo esc_html($case[0]); ?></text>
-            <path class="stroke" d="M268 90Q268 125 271 158L271 252"/>
-            <g class="gov">
-                <text x="122" y="78">Gov</text>
-                <path class="stroke" d="M85 84q33-6 77-3l-42 3"/>
-            </g>
-            <g class="opp">
-                <text x="418" y="78">Opp</text>
-                <path class="stroke" d="M384 84q28-6 72-1M222 74Q266 48 319 71l-9-13m9 13-16 1"/>
-            </g>
+            <text class="motion" x="270" y="33"><?php echo esc_html($case[0]); ?></text>
+            <g class="gov"><text class="side" x="135" y="75">Government</text></g>
+            <g class="opp"><text class="side" x="405" y="75">Opposition</text></g>
             <?php foreach (['gov' => $case[1], 'opp' => $case[2]] as $side => $arguments) : ?>
                 <g class="<?php echo $side; ?>">
                     <?php foreach ($arguments as $index => $lines) :
                         $x = $side === 'gov' ? 36 : 320;
-                        $y = 119 + $index * 82;
+                        $y = 117 + $index * 82;
                         ?>
                         <g class="point">
-                            <text x="<?php echo $x - 29; ?>" y="<?php echo $y; ?>"><?php echo $index + 1; ?>.</text>
+                            <text class="num" x="<?php echo $x - 29; ?>" y="<?php echo $y; ?>"><?php echo $index + 1; ?>.</text>
                             <?php foreach ($lines as $row => $line) : ?>
                                 <text class="argument" x="<?php echo $x; ?>" y="<?php echo $y + $row * 36; ?>"><?php echo esc_html($line); ?></text>
                             <?php endforeach; ?>

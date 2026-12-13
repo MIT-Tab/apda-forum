@@ -12,10 +12,10 @@ $tournaments = array_filter($events, __NAMESPACE__ . '\\is_tournament');
 $resources = [
     ['Schedule', SCHEDULE],
     ['MIT-TAB', 'https://nu-tab.com/'],
-    ['Rulebook', home_url('/about/official-apda-rulebook/')],
     ['Speaker scale', 'https://docs.google.com/document/d/1yptW79G1oL9mNDhCPcuZf0zwibPtz05-Xg6qjGjC9FU/edit'],
+    ['Rulebook', home_url('/about/official-apda-rulebook/')],
     ['Bylaws', home_url('/about/by-laws/')],
-    ['Judging guide', 'https://docs.google.com/document/d/1YKdiXciYZ8l0ecffcxS_u490TivqPwSPRVxSUhwuh5U/edit'],
+    ['Motion wording guide', 'https://docs.google.com/document/d/1NDDpfFhQ90fU0hde_u3CmwyVTz8okVcLM9fJMU75hgQ/edit?usp=sharing'],
 ];
 
 ?><!doctype html>
@@ -34,26 +34,28 @@ $resources = [
         <div class="home-width">
             <div class="opening">
                 <div>
-                    <h1><span>American Parliamentary</span> Debate Association</h1>
+                    <h1><span>American Parliamentary</span> <span>Debate Association</span></h1>
                     <div class="intro-links">
-                        <a href="<?php echo esc_url(home_url('/for-novices/')); ?>">How debate works <span aria-hidden="true">→</span></a>
-                        <a href="https://results.apda.online/core/videos/">Watch a round <span aria-hidden="true">→</span></a>
+                        <a href="<?php echo esc_url(home_url('/for-novices/')); ?>">How debate works</a>
+                        <i aria-hidden="true" class="orn"></i>
+                        <a href="https://results.apda.online/core/videos/">Watch a round</a>
                     </div>
                 </div>
                 <?php require __DIR__ . '/flow.php'; ?>
+                <div id="resources" role="group" aria-labelledby="index-name" tabindex="-1">
+                    <span id="index-name">Resources</span>
+                    <?php foreach ($resources as [$name, $href]) : ?>
+                        <a href="<?php echo esc_url($href); ?>"><?php echo esc_html($name); ?></a>
+                    <?php endforeach; ?>
+                </div>
             </div>
-            <nav id="resources" aria-label="Debate resources" tabindex="-1">
-                <span aria-hidden="true">Resources</span>
-                <?php foreach ($resources as [$name, $href]) : ?>
-                    <a href="<?php echo esc_url($href); ?>"><?php echo esc_html($name); ?></a>
-                <?php endforeach; ?>
-            </nav>
         </div>
     </div>
     <div class="home-width digest">
         <section aria-labelledby="upcoming">
             <header>
                 <h2 id="upcoming">Upcoming events</h2>
+                <a class="viewseason" href="<?php echo esc_url(SCHEDULE); ?>">Full schedule</a>
                 <details class="calendar">
                     <summary>Calendar</summary>
                     <div class="calendar-links">
@@ -70,26 +72,38 @@ $resources = [
             <?php if (!$events) : ?>
                 <p>Check the <a href="<?php echo esc_url(SCHEDULE); ?>">schedule</a> for upcoming dates.</p>
             <?php else : ?>
-                <ul id="events">
-                    <?php foreach ($events as $event) : ?>
-                        <?php
-                        $name = preg_replace('/ \(Non-Sanctioned\)$/i', '', $event['name']);
-                        $format = str_replace([', ', 'Semi-Open'], [' · ', 'Semi-open'], $event['format']);
-                        $details = array_filter([$format, $name !== $event['name'] ? 'Non‑sanctioned' : '']);
-                        ?>
-                        <li>
-                            <time datetime="<?php echo esc_attr((new \DateTimeImmutable($event['start']))->format('Y-m-d')); ?>"><?php echo esc_html(event_dates($event)); ?></time>
-                            <div>
-                                <?php if ($event['invite']) : ?>
-                                    <a href="<?php echo esc_url($event['invite']); ?>" aria-label="<?php echo esc_attr($name . ' invite'); ?>"><?php echo esc_html($name); ?></a>
-                                <?php else : ?>
-                                    <?php echo esc_html($name); ?>
-                                <?php endif; ?>
-                                <?php if ($details) : ?><small><?php echo esc_html(implode(' · ', $details)); ?></small><?php endif; ?>
-                            </div>
-                        </li>
-                    <?php endforeach; ?>
-                </ul>
+                <table id="events" aria-labelledby="upcoming">
+                    <colgroup><col class="when"><col><col class="format"></colgroup>
+                    <thead><tr><th scope="col">Date</th><th scope="col">Event</th><th scope="col">Format</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($events as $event) : ?>
+                            <?php
+                            $name = preg_replace('/ \(Non-Sanctioned\)$/i', '', $event['name']);
+                            $format = str_replace('Semi-Open', 'Semi‑open', $event['format']);
+                            if (!$format && $name === $event['name'] && !is_tournament($event)) {
+                                $format = 'League business';
+                            }
+                            ?>
+                            <tr>
+                                <td><time datetime="<?php echo esc_attr((new \DateTimeImmutable($event['start']))->format('Y-m-d')); ?>"><?php echo esc_html(event_dates($event)); ?></time></td>
+                                <th scope="row">
+                                    <?php if ($event['tournament']) : ?>
+                                        <a href="<?php echo esc_url($event['tournament']); ?>"><?php echo esc_html($name); ?></a>
+                                    <?php elseif ($event['invite']) : ?>
+                                        <a href="<?php echo esc_url($event['invite']); ?>" aria-label="<?php echo esc_attr($name . ' invite'); ?>"><?php echo esc_html($name); ?></a>
+                                    <?php else : ?>
+                                        <?php echo esc_html($name); ?>
+                                    <?php endif; ?>
+                                    <?php if ($name !== $event['name']) : ?><small>Non‑sanctioned</small><?php endif; ?>
+                                    <?php if ($event['tournament'] && $event['invite']) : ?>
+                                        <small><a href="<?php echo esc_url($event['invite']); ?>" aria-label="<?php echo esc_attr($name . ' invite'); ?>">Invite</a></small>
+                                    <?php endif; ?>
+                                </th>
+                                <td><?php echo esc_html($format ?: '—'); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
             <?php endif; ?>
         </section>
         <section class="recent" aria-labelledby="recent-results">

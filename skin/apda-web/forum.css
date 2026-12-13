@@ -1,0 +1,28 @@
+/* Keep the existing board and topic layouts. Use the league type for page
+   titles and a quieter version of the header blue for section bars. */
+body.asgaros-forum #af-wrapper {
+  --apda-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --apda-nav-bg: #285a9e;
+}
+html[data-darkmode="dark"] body.asgaros-forum #af-wrapper {
+  --apda-nav-bg: #214880;
+}
+body.asgaros-forum #af-wrapper h1.main-title {
+  font: 400 clamp(25px, 3vw, 31px)/1.25 Gelasio, Georgia, serif !important;
+  letter-spacing: -.02em !important;
+}
+body.asgaros-forum #af-wrapper #forum-header,
+body.asgaros-forum #af-wrapper .title-element {
+  background-color: var(--apda-nav-bg) !important;
+  color: white !important;
+  border-radius: 7px !important;
+}
+body.asgaros-forum #af-wrapper .title-element {
+  border-radius: 7px 7px 0 0 !important;
+}
+body.asgaros-forum #af-wrapper :is(.content-container, #statistics-body) {
+  border-radius: 0 0 7px 7px !important;
+}
+body.asgaros-forum #af-wrapper :is(.post, .post-element, .topic-post, #statistics-online-users) {
+  border-radius: 7px !important;
+}
