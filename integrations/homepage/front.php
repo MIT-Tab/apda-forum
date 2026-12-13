@@ -8,11 +8,7 @@ if (!defined('ABSPATH')) {
 require_once __DIR__ . '/schedule.php';
 
 $events = array_slice(upcoming_events(), 0, 4);
-$tournament = next_tournament($events);
-$by_date = [];
-foreach ($events as $event) {
-    $by_date[$event['start'] . '/' . $event['end']][] = $event;
-}
+$tournaments = array_filter($events, __NAMESPACE__ . '\\is_tournament');
 $resources = [
     ['Schedule', SCHEDULE],
     ['MIT-TAB', 'https://nu-tab.com/'],
@@ -47,86 +43,80 @@ $resources = [
                 <?php require __DIR__ . '/flow.php'; ?>
             </div>
             <nav id="resources" aria-label="Debate resources" tabindex="-1">
-                <span aria-hidden="true">Resources
-                    <svg width="50" height="18" viewBox="0 0 50 18">
-                        <path d="M2 11Q23 2 47 9L37 2M47 9L36 15" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                </span>
+                <span aria-hidden="true">Resources</span>
                 <?php foreach ($resources as [$name, $href]) : ?>
                     <a href="<?php echo esc_url($href); ?>"><?php echo esc_html($name); ?></a>
                 <?php endforeach; ?>
             </nav>
         </div>
     </div>
-    <div class="home-width bulletin">
+    <div class="home-width digest">
         <section aria-labelledby="upcoming">
-            <div class="section-title"><h2 id="upcoming">Upcoming Events</h2></div>
-            <div id="events">
-                <?php if (!$events) : ?>
-                    <p>Check the <a href="<?php echo esc_url(SCHEDULE); ?>">schedule</a> for upcoming dates.</p>
-                <?php else : ?>
-                    <ul>
-                        <?php foreach ($by_date as $group) : ?>
-                            <li>
-                                <time datetime="<?php echo esc_attr((new \DateTimeImmutable($group[0]['start']))->format('Y-m-d')); ?>">
-                                    <?php echo esc_html(event_dates($group[0])); ?>
-                                    <?php if ($group[0] === $tournament) : ?>
-                                        <svg viewBox="0 0 100 44" preserveAspectRatio="none" role="img" aria-label="Next APDA tournament">
-                                            <path d="M73 5C48 -2 4 5 3 23S57 46 84 35S94 -1 37 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" vector-effect="non-scaling-stroke"/>
-                                        </svg>
-                                    <?php endif; ?>
-                                </time>
-                                <div class="date-events">
-                                    <?php if (count($group) > 1) : ?>
-                                        <svg class="date-bracket" viewBox="0 0 10 70" preserveAspectRatio="none" aria-hidden="true">
-                                            <path d="M9 1Q2 0 2 3L1 65Q1 69 9 68" stroke="currentColor" fill="none" stroke-width="1.4" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
-                                        </svg>
-                                    <?php endif; ?>
-                                    <?php foreach ($group as $event) : ?>
-                                        <?php
-                                        $name = preg_replace('/ \(Non-Sanctioned\)$/i', '', $event['name']);
-                                        $details = array_filter([$event['format'], $name !== $event['name'] ? 'Non‑sanctioned' : '']);
-                                        ?>
-                                        <div class="event">
-                                            <strong><?php echo esc_html($name); ?></strong>
-                                            <?php if ($details) : ?><small><?php echo esc_html(implode(' · ', $details)); ?></small><?php endif; ?>
-                                            <?php if ($event['invite']) : ?>
-                                                <a href="<?php echo esc_url($event['invite']); ?>" aria-label="<?php echo esc_attr($name . ' invite'); ?>">Invite</a>
-                                            <?php elseif (is_tournament($event)) : ?>
-                                                <a href="<?php echo esc_url(calendar_link($event)); ?>" aria-label="Add <?php echo esc_attr($name); ?> to Google Calendar">Save date</a>
-                                            <?php endif; ?>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            </li>
-                        <?php endforeach; ?>
-                    </ul>
-                <?php endif; ?>
-            </div>
-            <a class="more" href="<?php echo esc_url(SCHEDULE . 'apda.ics'); ?>">Download calendar</a>
+            <header>
+                <h2 id="upcoming">Upcoming events</h2>
+                <details class="calendar">
+                    <summary>Calendar</summary>
+                    <div class="calendar-links">
+                        <a href="<?php echo esc_url(SCHEDULE . 'apda.ics'); ?>">Download calendar (.ics)</a>
+                        <?php if ($tournaments) : ?>
+                            <span>Add to Google Calendar</span>
+                            <?php foreach ($tournaments as $event) : ?>
+                                <a href="<?php echo esc_url(calendar_link($event)); ?>"><?php echo esc_html($event['name'] . ' · ' . event_dates($event)); ?></a>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </div>
+                </details>
+            </header>
+            <?php if (!$events) : ?>
+                <p>Check the <a href="<?php echo esc_url(SCHEDULE); ?>">schedule</a> for upcoming dates.</p>
+            <?php else : ?>
+                <ul id="events">
+                    <?php foreach ($events as $event) : ?>
+                        <?php
+                        $name = preg_replace('/ \(Non-Sanctioned\)$/i', '', $event['name']);
+                        $format = str_replace([', ', 'Semi-Open'], [' · ', 'Semi-open'], $event['format']);
+                        $details = array_filter([$format, $name !== $event['name'] ? 'Non‑sanctioned' : '']);
+                        ?>
+                        <li>
+                            <time datetime="<?php echo esc_attr((new \DateTimeImmutable($event['start']))->format('Y-m-d')); ?>"><?php echo esc_html(event_dates($event)); ?></time>
+                            <div>
+                                <?php if ($event['invite']) : ?>
+                                    <a href="<?php echo esc_url($event['invite']); ?>" aria-label="<?php echo esc_attr($name . ' invite'); ?>"><?php echo esc_html($name); ?></a>
+                                <?php else : ?>
+                                    <?php echo esc_html($name); ?>
+                                <?php endif; ?>
+                                <?php if ($details) : ?><small><?php echo esc_html(implode(' · ', $details)); ?></small><?php endif; ?>
+                            </div>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
         </section>
-        <div class="recent">
+        <section class="recent" aria-labelledby="recent-results">
+            <header>
+                <h2 id="recent-results">Recent results</h2>
+                <a href="https://results.apda.online/core/tournaments/">Past results</a>
+            </header>
             <?php
             // Retain APDA's cached server-rendered results and its iframe fallback.
             echo \ApdaBrandChrome::upgrade_recent_results_embed(
                 '<iframe src="https://results.apda.online/core/widgets/recent-results/" title="Recent results"></iframe>'
             );
             ?>
-            <a class="more" href="https://results.apda.online/core/tournaments/">Past results</a>
-        </div>
+        </section>
     </div>
-    <section class="join paper">
+    <section class="join">
         <div class="home-width">
             <div>
-                <h2>Your First Round</h2>
-                <p>At APDA tournaments, college students debate in teams of two. Government makes a case and Opposition challenges it. Both first speakers return for rebuttals, so whoever opens the round gets the last word.</p>
+                <h2>Your first round</h2>
+                <p>Government makes a case. Opposition challenges it. Each team has two speakers. The first speaker on each side returns for a rebuttal.</p>
                 <div class="join-links">
                     <a href="<?php echo esc_url(home_url('/category/nm-guides/')); ?>">Novice guides</a>
                     <a href="<?php echo esc_url(home_url('/committees/expansion/')); ?>">Start a team at your college</a>
                 </div>
             </div>
             <figure class="speeches">
-                <figcaption>Speaking Order &amp; Maximum Times</figcaption>
+                <figcaption>Speaking order &amp; maximum times</figcaption>
                 <ol>
                     <li><abbr title="Prime Minister Constructive">PMC</abbr> 7:30</li>
                     <li><abbr title="Leader of Opposition Constructive">LOC</abbr> 8:30</li>

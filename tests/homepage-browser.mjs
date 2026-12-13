@@ -18,6 +18,7 @@ export async function testFlows(playground) {
             body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="skin/apda-home.css">
                 <main id="apda-home"><div class="paper">${html}</div></main><script src="js/apda-home.js"></script>`
         }));
+        await testDigest(browser, url);
         const time = new Date('2026-12-25T04:59:40Z');
         await page.clock.install({time});
         await page.clock.pauseAt(new Date(+time + 5000));
@@ -97,4 +98,49 @@ export async function testFlows(playground) {
     } finally {
         await browser.close();
     }
+}
+
+// The branded Results embed includes a linked speaker list for each tournament.
+async function testDigest(browser, url) {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}});
+    const speaker = name => `<li><a class="apda-rr-speaker" href="/profiles/${name}">
+        <span class="apda-rr-speaker-body"><span class="apda-rr-person">${name}</span></span></a></li>`;
+    const group = names => `<div class="apda-rr-speakers-wrap">
+        <ul class="apda-rr-speakers">${names.map(speaker).join('')}</ul></div>`;
+    await page.setContent(`<body class="apda-front"><main id="apda-home"><div class="digest">
+        <header><details class="calendar"><summary>Calendar</summary>
+            <div class="calendar-links"><a href="#download">Download calendar</a></div>
+        </details></header>
+        ${group(['Alex', 'Taylor', 'Jordan'])}${group(['Robin'])}
+    </div></main></body>`);
+    await page.addStyleTag({url: url + 'skin/apda-home.css'});
+    await expect(page.locator('.apda-rr-speaker:visible')).toHaveCount(4);
+    await page.addScriptTag({url: url + 'js/apda-home.js'});
+
+    const calendar = page.locator('.calendar summary');
+    const download = page.getByText('Download calendar');
+    await calendar.click();
+    await download.focus();
+    await page.keyboard.press('Escape');
+    await expect(calendar).toBeFocused();
+    await expect(download).toBeHidden();
+    await calendar.click();
+    await download.click();
+    await expect(download).toBeHidden();
+
+    const top = page.locator('.rankings summary');
+    await expect(top).toContainText('Alex');
+    await expect(page.getByText('Taylor')).toBeHidden();
+    await expect(page.getByText('Robin')).toBeVisible();
+    await calendar.click();
+    await page.keyboard.press('Tab');
+    await expect(download).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(top).toBeFocused();
+    await expect(download).toBeHidden();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Taylor')).toBeVisible();
+    await expect(page.getByText('Jordan')).toBeVisible();
+    await expect(page.locator('.rankings a[href="/profiles/Alex"]')).toBeVisible();
+    await page.close();
 }
