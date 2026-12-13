@@ -56,11 +56,14 @@ foreach ($all_cases as $case) {
     $key = strtolower(preg_replace('/[^a-z0-9]/i', '', $case[0]));
     forum_assert(!isset($questions[$key]), 'Repeated question: ' . $case[0]);
     $questions[$key] = true;
-    foreach ([$case[1], $case[2]] as $lines) {
-        forum_assert(count($lines) === 3 && count(array_filter($lines, 'trim')) === 3, 'Each side needs three lines');
-        $argument = implode(' ', $lines);
-        forum_assert(!isset($arguments[$argument]), 'Repeated argument: ' . $argument);
-        $arguments[$argument] = true;
+    foreach ([$case[1], $case[2]] as $side) {
+        forum_assert(count($side) === 2, 'Each side needs two arguments: ' . $case[0]);
+        foreach ($side as $point) {
+            forum_assert(count($point) === 2 && count(array_filter($point, 'trim')) === 2, 'Split each argument over two lines');
+            $key = strtolower(preg_replace('/[^a-z0-9]/i', '', implode(' ', $point)));
+            forum_assert(!isset($arguments[$key]), 'Repeated argument: ' . implode(' ', $point));
+            $arguments[$key] = true;
+        }
     }
 }
 
@@ -111,6 +114,7 @@ $homepage = (static function () {
 })();
 remove_filter('pre_http_request', $offline);
 delete_transient('apda_home_calendar_v1');
+forum_assert(substr_count($homepage, 'class="point"') === 4 && substr_count($homepage, 'class="argument"') === 8, 'Render all four arguments without JavaScript');
 forum_assert(substr_count($homepage, 'class="event"') === 2 && substr_count($homepage, '<time datetime=') === 1, 'Group events on the same dates');
 forum_assert(substr_count($homepage, '<strong>Sample Invitational</strong>') === 1 && str_contains($homepage, '>Save date</a>'), 'Show a tournament once with a calendar action');
 forum_assert(!str_contains($homepage, 'class="next-date"') && !str_contains($homepage, 'You and a partner debate'), 'Keep the introduction compact');

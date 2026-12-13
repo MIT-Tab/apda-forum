@@ -92,7 +92,7 @@ html[data-darkmode="dark"] #apda-home .paper {
 #apda-home .intro-links a:last-child::after { transform: rotate(.65deg); }
 #apda-home .intro-links a:hover { text-decoration: none; color: var(--blue); }
 
-/* Line up five baselines with the paper, even as the sketch changes size. */
+/* Keep each pair of lines with its number as the sheet scales. */
 #apda-home .flow { color: var(--pen); position: relative; }
 #apda-home .sheet {
     display: block;
@@ -104,7 +104,7 @@ html[data-darkmode="dark"] #apda-home .paper {
     text-anchor: middle;
 }
 #apda-home .sheet .motion { font-size: 40px; }
-#apda-home .sheet .argument { font-size: 33px; }
+#apda-home .sheet .point { text-anchor: start; font-size: 32px; }
 #apda-home .sheet .opp { color: var(--opp); fill: currentColor; }
 #apda-home .ruling { stroke: var(--rule); stroke-width: 1.1; }
 #apda-home .sheet .stroke { fill: none; stroke: currentColor; stroke-width: 2.85; stroke-linecap: round; stroke-linejoin: round; }

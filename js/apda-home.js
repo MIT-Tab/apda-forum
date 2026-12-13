@@ -1,6 +1,5 @@
-// Start with four of the eight entries on the page: the question, the
-// heading row and each side’s opening line. Write the four remaining lines
-// in debate order. Without JavaScript the entire example stays readable.
+// Start with the first argument on each side. Write the second pair
+// in debate order. Without JavaScript the whole sheet stays readable.
 (() => {
     const flow = document.querySelector('#apda-home .flow');
     if (!flow) return;
@@ -10,14 +9,9 @@
     const ink = sheet.querySelector('#flow-ink');
     const notes = sheet.querySelector('.notes');
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-    const writing = 60000, hold = 30000, fade = 800;
+    const writing = 10000, hold = 10000, fade = 600;
     const cycle = writing + hold;
-    const strokesToWrite = [
-        ...notes.querySelectorAll('.gov .argument + .argument'),
-        notes.querySelector('.reply'),
-        ...notes.querySelectorAll('.opp .argument + .argument'),
-        notes.querySelector('.underline')
-    ];
+    const strokesToWrite = Array.from(notes.querySelectorAll('.point + .point text'));
     // Keep the opening state visible while the handwriting font loads.
     if (!reduce.matches) strokesToWrite.forEach(node => node.style.visibility = 'hidden');
 
@@ -111,7 +105,7 @@
         distance = 0;
         tracks = strokesToWrite.map(node => {
             const path = document.createElementNS(sheet.namespaceURI, 'path');
-            path.setAttribute('d', node.localName === 'text' ? trace(node) : node.getAttribute('d'));
+            path.setAttribute('d', trace(node));
             path.setAttribute('fill', 'none');
             path.setAttribute('stroke', 'white');
             path.setAttribute('stroke-width', '10');
@@ -179,11 +173,13 @@
         return deck.pop();
     }
 
+    const describe = side => side.map(point => point.join(' ')).join('. ');
+
     function showCase(transition = false) {
         current = nextCase();
         const [question, gov, opp] = current;
-        sheet.querySelector('title').textContent = `${question} Government: ${gov.join(' ')}. Opposition: ${opp.join(' ')}.`;
-        const words = current.flat();
+        sheet.querySelector('title').textContent = `${question} Government: ${describe(gov)}. Opposition: ${describe(opp)}.`;
+        const words = current.flat(2);
         lines.forEach((line, i) => {
             line.textContent = words[i];
             // Vary the slant slightly along the ruled line without moving
@@ -192,7 +188,7 @@
             line.setAttribute('rotate', angles.join(' '));
             line.style.fontSize = '';
         });
-        // Use the same size for both sides, leaving room for the reply arrow.
+        // Use the same size for both sides, leaving room for the numbers.
         const widths = Array.from(lines, line => line.getComputedTextLength());
         const argumentScale = 212 / Math.max(...widths.slice(1));
         lines.forEach((line, i) => {
@@ -206,7 +202,7 @@
         sync();
     }
 
-    // Fade only the ink across the 90-second boundary. The paper stays
+    // Fade only the ink between cases. The paper stays
     // in place. Sleep through the still part of the hold between cases.
     function render() {
         if (elapsed >= cycle) return showCase(true);
