@@ -43,7 +43,8 @@ function calendar_events(string $calendar): array {
             'invite' => $invite[1] ?? '',
         ];
     }
-    usort($events, fn($a, $b) => $a['start'] <=> $b['start']);
+    // Keep a tournament and its format together above any league meeting.
+    usort($events, static fn($a, $b) => ($a['start'] <=> $b['start']) ?: (is_tournament($b) <=> is_tournament($a)));
     return $events;
 }
 
@@ -81,9 +82,13 @@ function upcoming_events(): array {
 }
 
 /** The public schedule also includes league business and non-APDA events. */
+function is_tournament(array $event): bool {
+    return !preg_match('/^(?:APDA Meeting|Elections)$|\\(Non-Sanctioned\\)/i', $event['name']);
+}
+
 function next_tournament(array $events): ?array {
     foreach ($events as $event) {
-        if (!preg_match('/^(?:APDA Meeting|Elections)$|\\(Non-Sanctioned\\)/i', $event['name'])) {
+        if (is_tournament($event)) {
             return $event;
         }
     }

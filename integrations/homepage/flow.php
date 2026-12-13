@@ -33,34 +33,24 @@ $case = $flows['cases'][0];
         <defs>
             <mask id="flow-ink" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="540" height="239"/>
         </defs>
-        <g class="pen" display="none" fill="currentColor">
-            <path d="M0 1l-4-13 2-3h4l2 3Z" fill="#c38c3f"/>
-            <path d="M0 0v-8" fill="none" stroke="currentColor" stroke-width="1.4"/>
-            <circle cy="-9" r="1.5"/>
-            <path d="M-4-15l.8-42q3.2-4 6.4 0l.8 42Z"/>
-            <path d="M-4-19h8M-3-52h6" fill="none" stroke="#d99f46" stroke-width="2"/>
-        </g>
-        <use class="draft" href="#flow-words" aria-hidden="true"/>
         <g class="notes">
-            <g id="flow-words">
-                <text class="motion" x="270" y="41"><?php echo esc_html($case[0]); ?></text>
-                <path class="stroke" d="M267 56Q268 115 271 158L271 229"/>
-                <g class="gov">
-                    <text x="122" y="84">Gov</text>
-                    <path class="stroke" d="M85 90q33-6 77-3l-42 3"/>
-                    <?php foreach ($case[1] as $row => $line) : ?>
-                        <text class="argument" x="122" y="<?php echo 127 + $row * 42; ?>"><?php echo esc_html($line); ?></text>
-                    <?php endforeach; ?>
-                </g>
-                <g class="opp">
-                    <text x="418" y="84">Opp</text>
-                    <path class="stroke" d="M384 90q28-6 72-1"/>
-                    <?php foreach ($case[2] as $row => $line) : ?>
-                        <text class="argument" x="418" y="<?php echo 127 + $row * 42; ?>"><?php echo esc_html($line); ?></text>
-                    <?php endforeach; ?>
-                    <path class="stroke reply" d="M234 166Q264 141 301 164l-8-12m8 12-15 1"/>
-                    <path class="stroke underline" d="M346 223q62-8 147-3-64 0-119 6"/>
-                </g>
+            <text class="motion" x="270" y="41"><?php echo esc_html($case[0]); ?></text>
+            <path class="stroke" d="M267 56Q268 115 271 158L271 229"/>
+            <g class="gov">
+                <text x="122" y="84">Gov</text>
+                <path class="stroke" d="M85 90q33-6 77-3l-42 3"/>
+                <?php foreach ($case[1] as $row => $line) : ?>
+                    <text class="argument" x="122" y="<?php echo 127 + $row * 42; ?>"><?php echo esc_html($line); ?></text>
+                <?php endforeach; ?>
+            </g>
+            <g class="opp">
+                <text x="418" y="84">Opp</text>
+                <path class="stroke" d="M384 90q28-6 72-1"/>
+                <?php foreach ($case[2] as $row => $line) : ?>
+                    <text class="argument" x="418" y="<?php echo 127 + $row * 42; ?>"><?php echo esc_html($line); ?></text>
+                <?php endforeach; ?>
+                <path class="stroke reply" d="M234 166Q264 141 301 164l-8-12m8 12-15 1"/>
+                <path class="stroke underline" d="M346 223q62-8 147-3-64 0-119 6"/>
             </g>
         </g>
     </svg>

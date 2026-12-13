@@ -1,18 +1,27 @@
-// The flow is readable in pencil from the start. Follow the shape of each
-// letter in ink, including crossbars, dots and pen lifts between strokes.
+// Start with four of the eight entries on the page: the question, the
+// heading row and each side’s opening line. Write the four remaining lines
+// in debate order. Without JavaScript the entire example stays readable.
 (() => {
     const flow = document.querySelector('#apda-home .flow');
     if (!flow) return;
     const {cases, specials} = JSON.parse(flow.querySelector('#flow-data').textContent);
     const sheet = flow.querySelector('.sheet');
     const lines = sheet.querySelectorAll('.motion, .argument');
-    const pen = sheet.querySelector('.pen');
     const ink = sheet.querySelector('#flow-ink');
     const notes = sheet.querySelector('.notes');
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-    const writing = 60000, hold = 30000;
+    const writing = 60000, hold = 30000, fade = 800;
+    const cycle = writing + hold;
+    const strokesToWrite = [
+        ...notes.querySelectorAll('.gov .argument + .argument'),
+        notes.querySelector('.reply'),
+        ...notes.querySelectorAll('.opp .argument + .argument'),
+        notes.querySelector('.underline')
+    ];
+    // Keep the opening state visible while the handwriting font loads.
+    if (!reduce.matches) strokesToWrite.forEach(node => node.style.visibility = 'hidden');
 
-    // Pen routes in hundredths of an em relative to each Caveat glyph's
+    // Stroke paths in hundredths of an em relative to each Caveat glyph's
     // baseline. The font still supplies the actual ink outlines and spacing.
     const strokes = {
         a:'M40,-28Q28,-50 13,-13T40,-28Q36,-11 47,-7',
@@ -94,18 +103,18 @@
     }
 
     let tracks, distance, elapsed = 0;
-    let timer, frame, lastTime, holdStart, visible = false;
+    let timer, frame, lastTime, visible = false, fadingIn = false;
     let deck = [], current;
 
     function prepareInk() {
-        ink.querySelectorAll('path').forEach(path => path.remove());
+        ink.replaceChildren();
         distance = 0;
-        tracks = Array.from(notes.querySelectorAll('text, path'), node => {
+        tracks = strokesToWrite.map(node => {
             const path = document.createElementNS(sheet.namespaceURI, 'path');
             path.setAttribute('d', node.localName === 'text' ? trace(node) : node.getAttribute('d'));
             path.setAttribute('fill', 'none');
             path.setAttribute('stroke', 'white');
-            path.setAttribute('stroke-width', '8');
+            path.setAttribute('stroke-width', '10');
             path.setAttribute('stroke-linecap', 'round');
             ink.append(path);
             const length = path.getTotalLength();
@@ -113,32 +122,36 @@
             distance += length;
             path.style.strokeDasharray = length;
             path.style.strokeDashoffset = length;
-            return {path, start, length, red: Boolean(node.closest('.opp'))};
+            node.style.visibility = 'hidden';
+            return {node, path, start, length};
         });
-        notes.setAttribute('mask', 'url(#flow-ink)');
+        draw();
     }
 
     function draw() {
         const position = elapsed / writing * distance;
         for (const track of tracks) {
-            const {path, start, length, red} = track;
+            const {node, path, start, length} = track;
+            if (track.done) continue;
+            if (position <= start) break;
+            node.style.visibility = '';
             if (position >= start + length) {
-                if (!track.done) path.style.strokeDashoffset = '0';
+                node.removeAttribute('mask');
                 track.done = true;
                 continue;
             }
+            node.setAttribute('mask', 'url(#flow-ink)');
             path.style.strokeDashoffset = length - (position - start);
-            const tip = path.getPointAtLength(position - start);
-            pen.setAttribute('transform', `translate(${tip.x} ${tip.y}) rotate(${39 + 4 * Math.sin(position / 24)}) scale(.72) translate(0 -3)`);
-            pen.style.color = red ? 'var(--opp)' : 'var(--pen)';
-            pen.removeAttribute('display');
             break;
         }
     }
 
     function finish() {
-        notes.removeAttribute('mask');
-        pen.setAttribute('display', 'none');
+        for (const node of strokesToWrite) {
+            node.removeAttribute('mask');
+            node.style.visibility = '';
+        }
+        tracks = null;
     }
 
     // Give everyone the same holiday opener in league time, even on a cached
@@ -166,13 +179,17 @@
         return deck.pop();
     }
 
-    function showCase() {
+    function showCase(transition = false) {
         current = nextCase();
         const [question, gov, opp] = current;
         sheet.querySelector('title').textContent = `${question} Government: ${gov.join(' ')}. Opposition: ${opp.join(' ')}.`;
         const words = current.flat();
         lines.forEach((line, i) => {
             line.textContent = words[i];
+            // Vary the slant slightly along the ruled line without moving
+            // the baseline or changing the stroke path on each frame.
+            const angles = Array.from(words[i], (char, j) => Math.round(2.5 * Math.sin(j * 1.7 + i)));
+            line.setAttribute('rotate', angles.join(' '));
             line.style.fontSize = '';
         });
         // Use the same size for both sides, leaving room for the reply arrow.
@@ -182,41 +199,52 @@
             const ratio = i === 0 ? 515 / widths[0] : argumentScale;
             if (ratio < 1) line.style.fontSize = parseFloat(getComputedStyle(line).fontSize) * ratio + 'px';
         });
-        holdStart = undefined;
         elapsed = 0;
+        lastTime = undefined;
+        fadingIn = transition;
         if (!reduce.matches) prepareInk();
         sync();
     }
 
-    function tick(now) {
-        if (now - lastTime >= 1000 / 30) {
-            elapsed += now - lastTime;
-            lastTime = now;
-            if (elapsed >= writing) return sync();
-            draw();
+    // Fade only the ink across the 90-second boundary. The paper stays
+    // in place. Sleep through the still part of the hold between cases.
+    function render() {
+        if (elapsed >= cycle) return showCase(true);
+        if (elapsed < writing) draw();
+        else if (tracks) finish();
+        const left = cycle - elapsed;
+        notes.style.opacity = Math.min(1, left / fade, fadingIn ? elapsed / fade : 1);
+        if (elapsed >= writing && left > fade) {
+            timer = setTimeout(sync, left - fade);
+        } else {
+            frame = requestAnimationFrame(tick);
         }
-        frame = requestAnimationFrame(tick);
+    }
+
+    function tick(now) {
+        if (now - lastTime < 1000 / 30) {
+            frame = requestAnimationFrame(tick);
+            return;
+        }
+        elapsed += now - lastTime;
+        lastTime = now;
+        render();
     }
 
     function sync() {
         cancelAnimationFrame(frame);
         clearTimeout(timer);
-        if (holdStart !== undefined) {
-            elapsed += performance.now() - holdStart;
-            holdStart = undefined;
-        }
+        const now = performance.now();
+        if (lastTime !== undefined) elapsed += now - lastTime;
+        lastTime = undefined;
         const running = visible && !document.hidden && !reduce.matches;
         flow.classList.toggle('running', running);
-        if (elapsed >= writing || reduce.matches) finish();
-        if (!running) return;
-        lastTime = performance.now();
-        if (elapsed >= writing) {
-            holdStart = lastTime;
-            timer = setTimeout(showCase, writing + hold - elapsed);
-        } else {
-            notes.setAttribute('mask', 'url(#flow-ink)');
-            draw();
-            frame = requestAnimationFrame(tick);
+        if (reduce.matches) {
+            finish();
+            notes.style.opacity = '';
+        } else if (running) {
+            lastTime = now;
+            render();
         }
     }
 
@@ -236,7 +264,7 @@
 
     document.fonts.ready.then(() => {
         reduce.addEventListener('change', () => {
-            if (!reduce.matches) prepareInk();
+            if (!reduce.matches && elapsed < writing) prepareInk();
             sync();
         });
         document.addEventListener('visibilitychange', sync);

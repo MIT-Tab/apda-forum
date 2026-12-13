@@ -24,7 +24,9 @@ export async function testFlows(playground) {
         await page.goto(url);
         await expect(page.locator('.flow.running')).toBeVisible();
         const motion = page.locator('.motion');
-        const pen = page.locator('.pen');
+        const notes = page.locator('.notes');
+        const hiddenLines = page.locator('.argument:not(:visible)');
+        const opacity = () => notes.evaluate(node => Number(getComputedStyle(node).opacity));
         const readCase = () => page.evaluate(() => {
             const text = document.querySelector('.motion').textContent;
             const sides = ['gov', 'opp'].map(side =>
@@ -40,22 +42,38 @@ export async function testFlows(playground) {
             return text;
         });
         const first = await readCase();
-        const start = await pen.getAttribute('transform');
-        await page.clock.fastForward(59000);
-        await expect(pen).toBeVisible();
-        expect(await pen.getAttribute('transform')).not.toEqual(start);
+        await expect(page.locator('.flow button, .pen, .draft')).toHaveCount(0);
+        await expect(hiddenLines).toHaveCount(4);
+        await expect(page.locator('.gov .argument').first()).toBeVisible();
+        await expect(page.locator('.opp .argument').first()).toBeVisible();
+        await page.clock.fastForward(1000);
+        const stroke = page.locator('#flow-ink path').first();
+        const offset = () => stroke.evaluate(path => parseFloat(path.style.strokeDashoffset));
+        const start = await offset();
+        await page.clock.fastForward(1000);
+        expect(await offset()).toBeLessThan(start);
+        await page.clock.fastForward(57000);
+        await expect(notes.locator('[mask]')).toHaveCount(1);
         await page.clock.fastForward(1100);
-        await expect(pen).toBeHidden();
-        await page.clock.fastForward(29800);
+        await expect(notes.locator('[mask]')).toHaveCount(0);
+        await expect(hiddenLines).toHaveCount(0);
+        await page.clock.fastForward(28500);
+        expect(await opacity()).toBe(1);
+        await page.clock.fastForward(1000);
+        expect(await opacity()).toBeCloseTo(0.5, 1);
         await expect(motion).toHaveText(first);
-        await page.clock.fastForward(200);
+        await page.clock.fastForward(500);
+        await expect(hiddenLines).toHaveCount(4);
+        await page.clock.fastForward(400);
+        expect(await opacity()).toBeCloseTo(0.5, 1);
         await expect(motion).toHaveText(/gifts or coal/);
         await expect(page.locator('.lights')).toBeVisible();
         await readCase();
 
-        await expect(page.locator('.flow button')).toHaveCount(0);
         await page.emulateMedia({reducedMotion: 'reduce'});
-        await expect(pen).toBeHidden();
+        await expect(notes.locator('[mask]')).toHaveCount(0);
+        await expect(hiddenLines).toHaveCount(0);
+        expect(await opacity()).toBe(1);
         await page.clock.fastForward(95000);
         await expect(motion).toHaveText(/gifts or coal/);
         await page.emulateMedia({reducedMotion: 'no-preference'});
@@ -71,7 +89,7 @@ export async function testFlows(playground) {
         }
         expect(cases.size).toBe(100);
         expect(errors).toEqual([]);
-        console.log('Flow timing, Eastern midnight, reduced motion, case rotation and text bounds verified');
+        console.log('Half-written flow, fade, Eastern midnight, reduced motion, case rotation and text bounds verified');
     } finally {
         await browser.close();
     }

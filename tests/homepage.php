@@ -37,6 +37,10 @@ parse_str(parse_url(calendar_link($entries[0]), PHP_URL_QUERY), $params);
 forum_assert($params['dates'] === '20261227/20270105', 'Keep the all-day event end exclusive');
 forum_assert($params['text'] === 'APDA – Winter Invitational', 'Include the tournament name in the calendar entry');
 
+$shared_weekend = calendar_events("BEGIN:VEVENT\nSUMMARY:APDA Meeting\nDTSTART;VALUE=DATE:20270108\nDTEND;VALUE=DATE:20270110\nEND:VEVENT\n"
+    . "BEGIN:VEVENT\nSUMMARY:Rutgers\nDTSTART;VALUE=DATE:20270108\nDTEND;VALUE=DATE:20270110\nEND:VEVENT");
+forum_assert(array_column($shared_weekend, 'name') === ['Rutgers', 'APDA Meeting'], 'Put the tournament first on a shared weekend');
+
 $other_events = [['name' => 'APDA Meeting'], ['name' => 'Elections'], ['name' => 'Example (Non-Sanctioned)']];
 forum_assert(next_tournament($other_events) === null, 'Do not feature league business as a tournament');
 forum_assert(next_tournament(array_merge($other_events, $entries)) === $entries[0], 'Feature the next sanctioned tournament');
@@ -96,8 +100,8 @@ forum_assert(wp_style_is('apda-home', 'enqueued') && wp_script_is('apda-home', '
 // one date, with no second listing above the resources.
 $weekend = ['start' => $today, 'end' => $tomorrow, 'format' => '', 'invite' => ''];
 set_transient('apda_home_calendar_v1', [
-    ['name' => 'APDA Meeting'] + $weekend,
     ['name' => 'Sample Invitational'] + $weekend,
+    ['name' => 'APDA Meeting'] + $weekend,
 ], 60);
 add_filter('pre_http_request', $offline);
 $homepage = (static function () {

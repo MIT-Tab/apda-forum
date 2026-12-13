@@ -94,13 +94,11 @@ html[data-darkmode="dark"] #apda-home .paper {
     fill: currentColor;
     text-anchor: middle;
 }
-#flow-words .motion { font-size: 40px; }
-#flow-words .argument { font-size: 33px; }
-#apda-home .draft { opacity: .79; filter: saturate(.55); }
-#apda-home .sheet:not(:has(.notes[mask])) .draft { display: none; }
-#flow-words .opp { color: var(--opp); fill: currentColor; }
+#apda-home .sheet .motion { font-size: 40px; }
+#apda-home .sheet .argument { font-size: 33px; }
+#apda-home .sheet .opp { color: var(--opp); fill: currentColor; }
 #apda-home .ruling { stroke: var(--rule); stroke-width: 1.1; }
-#flow-words .stroke { fill: none; stroke: currentColor; stroke-width: 2.85; stroke-linecap: round; stroke-linejoin: round; }
+#apda-home .sheet .stroke { fill: none; stroke: currentColor; stroke-width: 2.85; stroke-linecap: round; stroke-linejoin: round; }
 #apda-home .lights { display: none; }
 #apda-home .flow[data-edition="christmas"] { --pen: #054d33; padding-top: 25px; }
 html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #a1e5bd; }
@@ -133,10 +131,15 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
 #resources {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: clamp(24px, 4.25vw, 68px);
+    justify-content: space-between;
+    gap: 16px;
     border-top: 1px solid var(--line);
     padding-block: 9px;
+}
+#resources span {
+    font: 600 clamp(23px, 2vw, 30px)/1 Caveat, cursive;
+    color: var(--pen);
+    transform: rotate(-2deg);
 }
 #apda-home #resources a {
     display: inline-flex;
@@ -175,10 +178,17 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     gap: 12px;
     min-height: 72px;
 }
-#events li { align-items: flex-start; min-height: 86px; padding-block: 16px; }
-#events time { flex: 0 0 76px; text-wrap: balance; }
+#events li { display: grid; grid-template-columns: 76px 1fr; align-items: start; min-height: 78px; padding-block: 16px; }
+#events time { position: relative; justify-self: start; text-wrap: balance; }
+#events time svg {
+    position: absolute;
+    inset: -6px -10px;
+    width: calc(100% + 20px);
+    height: calc(100% + 12px);
+    transform: rotate(-5deg);
+}
 #events .event { display: flex; align-items: baseline; gap: 2px 12px; flex-wrap: wrap; }
-#events .event + .event { margin-top: 12px; }
+#events .event + .event { margin-top: 16px; }
 #events strong { width: 100%; text-wrap: pretty; }
 #apda-home :is(#events time, .apda-rr-date) {
     color: var(--opp);
@@ -230,7 +240,7 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     box-decoration-break: clone;
     background: linear-gradient(179deg, transparent 56%, var(--marker) 57% 92%, transparent 93%);
 }
-html[data-darkmode="dark"] #apda-home .is-winner .apda-rr-person { --marker: #ffc4583d; }
+html[data-darkmode="dark"] #apda-home .is-winner .apda-rr-person { background: none; color: #ffd894; }
 #apda-home .apda-rr-speakers { grid-template-columns: 1fr; gap: 12px; }
 #apda-home .apda-rr-speaker-body { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 #apda-home .apda-rr-speakers-head { margin-bottom: 12px; }
@@ -274,6 +284,7 @@ html[data-darkmode="dark"] #apda-home .is-winner .apda-rr-person { --marker: #ff
 }
 @media (max-width: 800px) {
     #apda-home .join .home-width { gap: 24px; }
+    #resources span { display: none; }
     #resources { display: grid; grid-template-columns: repeat(3,auto); gap: 0; justify-content: space-between; justify-items: start; padding-block: 3px; }
     #apda-home .margin-marks span { display: none; }
 }
@@ -293,7 +304,7 @@ html[data-darkmode="dark"] #apda-home .is-winner .apda-rr-person { --marker: #ff
     #apda-home .join-links a { font-size: clamp(12px, 3.5vw, 15px); }
     #apda-home .speeches { font-size: clamp(18px, 5.5vw, 26px); }
     .apda-front .home-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
-    .apda-front .home-footer span { grid-column: 1 / -1; margin-bottom: 12px; }
+    .apda-front .home-footer span { grid-column: 1 / -1; margin-bottom: 12px; text-wrap: balance; }
     .apda-front .home-footer a { padding-block: 10px; }
     #apda-home h2 { font-size: 20px; }
     #apda-home #resources a { font-size: clamp(12px, 3.5vw, 15px); }

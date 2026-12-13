@@ -47,6 +47,7 @@ $resources = [
                 <?php require __DIR__ . '/flow.php'; ?>
             </div>
             <nav id="resources" aria-label="Debate resources" tabindex="-1">
+                <span aria-hidden="true">Resources</span>
                 <?php foreach ($resources as [$name, $href]) : ?>
                     <a href="<?php echo esc_url($href); ?>"><?php echo esc_html($name); ?></a>
                 <?php endforeach; ?>
@@ -63,7 +64,14 @@ $resources = [
                     <ul>
                         <?php foreach ($by_date as $group) : ?>
                             <li>
-                                <time datetime="<?php echo esc_attr((new \DateTimeImmutable($group[0]['start']))->format('Y-m-d')); ?>"><?php echo esc_html(event_dates($group[0])); ?></time>
+                                <time datetime="<?php echo esc_attr((new \DateTimeImmutable($group[0]['start']))->format('Y-m-d')); ?>">
+                                    <?php echo esc_html(event_dates($group[0])); ?>
+                                    <?php if ($group[0] === $tournament) : ?>
+                                        <svg viewBox="0 0 100 44" preserveAspectRatio="none" aria-hidden="true">
+                                            <path d="M73 5C48 -2 4 5 3 23S57 46 84 35S94 -1 37 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" vector-effect="non-scaling-stroke"/>
+                                        </svg>
+                                    <?php endif; ?>
+                                </time>
                                 <div>
                                     <?php foreach ($group as $event) : ?>
                                         <?php
