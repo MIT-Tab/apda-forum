@@ -555,7 +555,16 @@ async fn full_write_reactions_poll_upload_and_moderation_lifecycle() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert!(topic_html.contains("Nationals Motion Poll"));
+    let trail = topic_html
+        .split_once(r#"id="forum-breadcrumbs""#)
+        .unwrap()
+        .1
+        .split_once("</nav>")
+        .unwrap()
+        .0;
+    assert!(trail.contains("General Discussion"));
+    assert!(!trail.contains("Nationals Motion Poll"));
+    assert!(topic_html.contains(r#"<h1 class="main-title">Nationals Motion Poll</h1>"#));
     assert!(topic_html.contains(r#"<details class="af-spoiler">"#));
     assert!(topic_html.contains("Best format?"));
     assert!(topic_html.contains("chart.png"));

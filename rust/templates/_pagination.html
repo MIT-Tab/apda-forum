@@ -1,7 +1,7 @@
 {% if pagination and pagination.total_pages > 1 %}
 <nav class="af-pagination" aria-label="Pagination">
-  {% if pagination.first_url %}<a class="af-page-link" href="{{ pagination.first_url }}" aria-label="First page">&laquo; First</a>{% endif %}
-  {% if pagination.prev_url %}<a class="af-page-link" href="{{ pagination.prev_url }}" aria-label="Previous page">&lsaquo; Prev</a>{% endif %}
+  {% if pagination.first_url %}<a class="af-page-link af-page-end" href="{{ pagination.first_url }}" aria-label="First page">&laquo; First</a>{% endif %}
+  {% if pagination.prev_url %}<a class="af-page-link af-page-direction" href="{{ pagination.prev_url }}" aria-label="Previous page">&lsaquo;<span>&nbsp;Prev</span></a>{% endif %}
   {% for item in pagination.items %}
     {% if item.num %}
       {% if item.active %}
@@ -13,7 +13,7 @@
       <span class="af-page-ellipsis" aria-hidden="true">&hellip;</span>
     {% endif %}
   {% endfor %}
-  {% if pagination.next_url %}<a class="af-page-link" href="{{ pagination.next_url }}" aria-label="Next page">Next &rsaquo;</a>{% endif %}
-  {% if pagination.last_url %}<a class="af-page-link" href="{{ pagination.last_url }}" aria-label="Last page">Last &raquo;</a>{% endif %}
+  {% if pagination.next_url %}<a class="af-page-link af-page-direction" href="{{ pagination.next_url }}" aria-label="Next page"><span>Next&nbsp;</span>&rsaquo;</a>{% endif %}
+  {% if pagination.last_url %}<a class="af-page-link af-page-end" href="{{ pagination.last_url }}" aria-label="Last page">Last &raquo;</a>{% endif %}
 </nav>
 {% endif %}

@@ -7,7 +7,7 @@
 <section class="content-container">
   <form class="af-form" method="get" action="/forum/search/" role="search">
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <input type="search" name="keywords" maxlength="200" value="{{ data.filters.keywords }}" placeholder="{% if data.filters.search_in == 'posts' %}Search inside posts and threads…{% else %}Search threads by title…{% endif %}" style="flex:1;min-width:200px;padding:9px 12px;border-radius:8px;border:1px solid var(--apda-border);background:var(--apda-surface-alt);color:var(--apda-text);font:inherit">
+      <input type="search" name="keywords" maxlength="200" value="{{ data.filters.keywords }}" placeholder="{% if data.filters.search_in == 'posts' %}Search inside posts and threads…{% else %}Search threads by title…{% endif %}" style="flex:1;min-width:200px;padding:9px 12px;border:1px solid var(--apda-border);background:var(--apda-surface-alt);color:var(--apda-text);font:inherit">
       <button class="af-btn af-btn-primary" type="submit">Search</button>
     </div>
     <details{% if data.error or data.filters.search_scope or data.filters.search_author or data.filters.search_exclude or data.filters.search_from or data.filters.search_to or data.filters.search_in or data.filters.search_sort %} open{% endif %}>
