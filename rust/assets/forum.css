@@ -303,7 +303,7 @@ html[data-darkmode="dark"] .af-group-color{
   scroll-margin-top:65px;
 }
 .post-element:has(+ .post-element){border-bottom:0}
-.post-element + .post-element{border-top:0}
+.post-element + .post-element{border-top:2px solid var(--apda-rule)}
 .post-element:last-of-type{margin-bottom:14px}
 .post-author{
   display:grid;
@@ -323,7 +323,7 @@ html[data-darkmode="dark"] .af-group-color{
 .af-post-date{grid-column:3;justify-self:end;margin-left:8px;text-align:right;font-size:13px;color:var(--apda-muted);font-variant-numeric:tabular-nums}
 .apda-perms-row{grid-column:3;font-size:13px}
 .apda-perms-row,.post-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:0 14px}
-.post-actions{margin-left:auto;font-size:14px}
+.post-actions{margin-left:auto;column-gap:17px;font-size:14px}
 .post-action-link,a.apda-edit-permissions,button.apda-add-permissions{
   display:inline-flex;
   align-items:center;
@@ -337,9 +337,10 @@ html[data-darkmode="dark"] .af-group-color{
   text-underline-offset:.18em;
 }
 a.apda-edit-permissions,button.apda-add-permissions{min-height:26px}
+.post-action-link:not([data-quote-post]){color:var(--apda-muted)}
 .post-action-link:hover,.apda-perms-row :is(a,button):hover{text-decoration:underline}
 .post-action-link.is-danger:hover{color:var(--apda-danger)}
-.post-message{padding:16px 18px;font-size:16px;line-height:1.55;overflow-wrap:anywhere}
+.post-message{padding:16px 18px 18px;font-size:16px;line-height:1.55;overflow-wrap:anywhere}
 .post-message > :first-child{margin-top:0}
 .post-message > :last-child{margin-bottom:0}
 .post-message img{max-width:100%;height:auto;border-radius:6px}
@@ -365,10 +366,10 @@ a.apda-edit-permissions,button.apda-add-permissions{min-height:26px}
   align-items:center;
   gap:2px 12px;
   margin:0 16px;
-  padding-bottom:16px;
+  padding-bottom:24px;
 }
 .post-footer:not(:has(button,a)){display:none}
-.af-reactions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.af-reactions{display:flex;flex-wrap:wrap;align-items:center;gap:3px}
 .af-react-pill,.af-react-picker summary{
   display:inline-flex;
   align-items:center;
@@ -376,16 +377,16 @@ a.apda-edit-permissions,button.apda-add-permissions{min-height:26px}
   min-height:34px;
   padding:3px 9px;
   border-radius:6px;
-  border:1px solid var(--apda-border);
-  background:var(--apda-surface);
-  color:var(--apda-text);
+  border:1px solid transparent;
+  background:transparent;
+  color:var(--apda-muted);
   font:inherit;
   font-size:14px;
   cursor:pointer;
 }
 .af-react-pill:hover,.af-react-picker summary:hover{border-color:var(--apda-blue)}
-.af-react-pill.is-active{background:var(--apda-pill-active-bg);border-color:var(--apda-link);color:var(--apda-link)}
-.af-react-picker summary{list-style:none;color:var(--apda-muted);padding:3px 7px}
+.af-react-pill.is-active{background:var(--apda-pill-active-bg);color:var(--apda-link)}
+.af-react-picker summary{list-style:none;padding-inline:7px}
 .af-react-picker summary::-webkit-details-marker{display:none}
 .af-react-picker:not([open]) .af-react-picker-grid{display:none}
 .af-react-picker-grid{
@@ -414,9 +415,9 @@ a.apda-edit-permissions,button.apda-add-permissions{min-height:26px}
   .af-post-date,.af-author-meta,.af-ug-tag{font-size:12px}
   .af-author-meta{grid-column:2 / -1}
   .apda-perms-row{grid-column:2 / -1;justify-content:flex-start;margin-top:2px}
-  .post-message{padding:12px}
+  .post-message{padding:12px 12px 18px}
   .post-footer{margin-inline:12px}
-  .post-actions{gap:0 12px;font-size:13px}
+  .post-actions{font-size:13px}
 }
 
 /* Polls, Forms, Pagination, Stats */
