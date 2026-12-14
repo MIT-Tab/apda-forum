@@ -35,6 +35,8 @@ try {
             await import('../tests/browser.mjs');
             const { testHomepage } = await import('../tests/homepage-browser.mjs');
             await testHomepage(server.playground);
+            const { testLogin } = await import('../tests/login-browser.mjs');
+            await testLogin(server.playground);
         }
     } else {
         const result = await server.playground.run({ code: "<?php require '/wordpress/wp-load.php'; echo get_option('asgarosforum_options')['location'];" });
