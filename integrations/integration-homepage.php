@@ -34,7 +34,14 @@ function print_league_styles(): void {
     if (class_exists('ApdaBrandChrome')) {
         wp_register_style('apda-web', $asgarosforum->plugin_url . 'skin/apda-web/apda-web.css', [], $asgarosforum->version);
         wp_register_style('apda-board', $asgarosforum->plugin_url . 'skin/apda-web/forum.css', ['apda-web'], $asgarosforum->version);
-        wp_print_styles(in_array('asgaros-forum', get_body_class(), true) ? 'apda-board' : 'apda-web');
+        wp_register_style('apda-wordpress', $asgarosforum->plugin_url . 'skin/apda-web/wordpress.css', ['apda-web'], $asgarosforum->version);
+        if (in_array('asgaros-forum', get_body_class(), true)) {
+            wp_print_styles('apda-board');
+        } elseif (get_template() === 'bloghash' || wp_style_is('apda-home')) {
+            wp_print_styles('apda-wordpress');
+        } else {
+            wp_print_styles('apda-web');
+        }
     }
 }
 add_action('wp_head', __NAMESPACE__ . '\\print_league_styles', 1000);
