@@ -300,16 +300,16 @@ html[data-darkmode="dark"] .af-group-color{
 .post-element{
   background:var(--apda-surface);
   border-inline:1px solid var(--apda-border);
+  border-top:2px solid var(--apda-border);
   scroll-margin-top:65px;
 }
-.post-element + .post-element{border-top:2px solid var(--apda-rule)}
 .post-element:last-of-type{margin-bottom:14px}
 .post-author{
   display:grid;
   grid-template-columns:auto minmax(0,1fr) fit-content(45%);
   align-items:center;
   line-height:1.35;
-  padding:16px 16px 2px;
+  padding:12px 16px 2px;
 }
 .af-post-avatar{grid-row:1 / span 2;margin-right:12px;width:44px;height:44px;object-fit:cover;border-radius:4px}
 .af-author-name{grid-column:2;font-size:16px;justify-self:start;font-weight:600}
@@ -363,7 +363,7 @@ a.apda-edit-permissions,button.apda-add-permissions{min-height:26px}
   align-items:center;
   gap:2px 12px;
   margin:0 16px;
-  padding-bottom:24px;
+  padding-bottom:20px;
 }
 .post-footer:not(:has(button,a)){display:none}
 .af-reactions{display:flex;flex-wrap:wrap;align-items:center;gap:3px}
