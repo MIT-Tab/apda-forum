@@ -5,17 +5,7 @@
     font-display: swap;
 }
 body.apda-front {
-    --apda-font: Gelasio, Georgia, serif;
-    --ink: #212735;
-    --heading: #182b55;
-    --muted: #4d5867;
     --date: var(--muted);
-    --blue: #1f4799;
-    --line: #d3d9e2;
-    --row: #e1e5ec;
-    --strong: #a2b0c4;
-    --panel: white;
-    --notice: #f0f3f9;
     --size: 16px;
     --small: 14px;
     --rule: var(--strong);
@@ -48,17 +38,6 @@ body.apda-front {
 
 #apda-home h2 { font: 400 25px/1.2 var(--apda-font); color: var(--heading); letter-spacing: -.022em; }
 html[data-darkmode="dark"] body.apda-front {
-    --apda-bg: #090909;
-    --apda-ink: #e9e9e8;
-    --ink: var(--apda-ink);
-    --heading: #f5f3ed;
-    --muted: #bdbdbd;
-    --blue: #a9ceff;
-    --line: #414141;
-    --row: #292929;
-    --strong: #858585;
-    --notice: #191919;
-    --panel: #161616;
     --opp: #ffaf94;
     background: var(--apda-bg);
 }
@@ -318,8 +297,7 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
 
 #apda-home .join { padding: 28px 0; border-bottom: 1px solid var(--line); }
 #apda-home .join .home-width { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(40px, 7vw, 106px); align-items: center; }
-#apda-home .join p { margin: 11px 0 15px; max-width: 51ch; font-size: var(--size); line-height: 1.46; }
-#apda-home .join-links { display: flex; gap: 4px 20px; flex-wrap: wrap; }
+#apda-home .join-links { margin-top: 12px; display: flex; gap: 4px 20px; flex-wrap: wrap; }
 #apda-home .speeches {
     margin: 0;
     text-align: center;
@@ -404,7 +382,7 @@ html[data-darkmode="dark"] #apda-home .flow[data-edition="christmas"] { --pen: #
     #apda-home #events small { font-size: 13px; }
     #apda-home .join { padding-block: 26px; }
     #apda-home .join .home-width { grid-template-columns: 1fr; gap: 30px; }
-    #apda-home .join p { margin-bottom: 8px; }
+    #apda-home .join-links { margin-top: 6px; }
     #apda-home .join-links a { display: flex; align-items: center; min-height: 38px; }
     #apda-home .speeches { width: min(100%, 495px); font-size: clamp(18px, 5.45vw, 25px); margin: auto; }
 }

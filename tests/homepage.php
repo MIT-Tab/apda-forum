@@ -138,6 +138,8 @@ delete_transient('apda_home_calendar_v2');
 foreach (['css', 'js'] as $ext) {
     forum_assert(str_contains($homepage, 'apda-home.' . $ext . '?ver=' . $original_version . '-testrelease'), 'Homepage assets use the deployed version');
 }
+forum_assert(str_contains($homepage, 'wordpress.css?ver=' . $original_version . '-testrelease'), 'Load the shared theme with the homepage release');
+forum_assert(!str_contains($homepage, 'Government makes a case.') && str_contains($homepage, 'Novice guides') && str_contains($homepage, 'Speaking order &amp; maximum times'), 'Keep the first-round links and times without the paragraph');
 forum_assert(!str_contains($homepage, 'From the Forum') && !str_contains($homepage, 'asgarosforum-widget') && !str_contains($homepage, 'All topics'), 'Keep forum activity off the homepage');
 forum_assert(str_contains($homepage, 'Upcoming events') && str_contains($homepage, 'Past results'), 'Keep events and results on the homepage');
 forum_assert(substr_count($homepage, 'class="point"') === 4 && substr_count($homepage, 'class="argument"') === 8, 'Render all four arguments without JavaScript');

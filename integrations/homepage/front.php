@@ -123,7 +123,6 @@ $resources = [
         <div class="home-width">
             <div>
                 <h2>Your first round</h2>
-                <p>Government makes a case. Opposition challenges it. Each team has two speakers. The first speaker on each side returns for a rebuttal.</p>
                 <div class="join-links">
                     <a href="<?php echo esc_url(home_url('/category/nm-guides/')); ?>">Novice guides</a>
                     <a href="<?php echo esc_url(home_url('/committees/expansion/')); ?>">Start a team at your college</a>

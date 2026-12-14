@@ -15,9 +15,11 @@ export async function testFlows(playground) {
         const url = process.env.FORUM_URL + '/wp-content/plugins/asgaros-forum/';
         await page.route(url, route => route.fulfill({
             contentType: 'text/html',
-            body: `<!doctype html><meta charset="utf-8"><body class="apda-front"><link rel="stylesheet" href="skin/apda-web/apda-web.css"><link rel="stylesheet" href="skin/apda-home.css">
+            body: `<!doctype html><meta charset="utf-8"><body class="apda-front"><link rel="stylesheet" href="skin/apda-web/apda-web.css">
+                <link rel="stylesheet" href="skin/apda-home.css"><link rel="stylesheet" href="skin/apda-web/wordpress.css">
                 <main id="apda-home"><div class="paper">${html}</div></main><script src="js/apda-home.js"></script>`
         }));
+        await testWordPressTheme(browser, url);
         await testDigest(browser, url);
         const time = new Date('2026-12-25T04:59:40Z');
         await page.clock.install({time});
@@ -100,6 +102,26 @@ export async function testFlows(playground) {
     }
 }
 
+// Test the shared theme with the markup hooks BlogHash supplies, without
+// making the browser suite depend on a third-party theme download.
+async function testWordPressTheme(browser, url) {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}});
+    await page.setContent(`<!doctype html><body class="wp-theme-bloghash"><div id="page">
+        <div id="main"><div class="bloghash-container">
+            <main id="content"><article><h2>Heading</h2><a href="#">Link</a></article></main>
+            <aside id="secondary"><div class="bloghash-widget"><div class="h4 widget-title">Title</div></div></aside>
+        </div></div><footer id="colophon"><a href="#">Contact</a></footer></div></body>`);
+    await page.addStyleTag({url: url + 'skin/apda-web/wordpress.css'});
+    await expect(page.locator('h2')).toHaveCSS('font-family', /Gelasio/);
+    await expect(page.locator('#main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(page.locator('.widget-title')).toHaveCSS('border-bottom-style', 'solid');
+    await expect(page.locator('#content a')).toHaveCSS('color', 'rgb(31, 71, 153)');
+    await page.evaluate(() => document.documentElement.dataset.darkmode = 'dark');
+    await expect(page.locator('#main')).toHaveCSS('background-color', 'rgb(9, 9, 9)');
+    await expect(page.locator('#colophon a')).toHaveCSS('color', 'rgb(169, 206, 255)');
+    await page.close();
+}
+
 // The branded Results embed includes a linked speaker list for each tournament.
 async function testDigest(browser, url) {
     const page = await browser.newPage({viewport: {width: 390, height: 844}});
@@ -116,6 +138,7 @@ async function testDigest(browser, url) {
         </table>
         ${group(['Alex', 'Taylor', 'Jordan'])}${group(['Robin'])}
     </div></main></body>`);
+    await page.addStyleTag({url: url + 'skin/apda-web/wordpress.css'});
     await page.addStyleTag({url: url + 'skin/apda-home.css'});
     await expect(page.locator('#events tbody tr')).toHaveCSS('display', 'table-row');
     await expect(page.locator('#events a[href="/invite"]')).toBeVisible();
