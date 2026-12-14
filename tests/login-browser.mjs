@@ -19,7 +19,13 @@ export async function testLogin(playground) {
         const destination = 'https://results.apda.online/?example=keep';
         const login = base + '/wp-login.php';
         await page.goto(login + '?redirect_to=' + encodeURIComponent(destination));
-        await page.addStyleTag({content: '.login #login, .login #lostpasswordform { min-width: 350px !important; }'});
+        // CAPTCHA 4WP ships one rule in its stylesheet and another in the footer.
+        const captchaStyles = {content: `
+            #login { width: 350px !important; }
+            .login #login, .login #lostpasswordform { min-width: 350px !important; }
+        `};
+        await page.addStyleTag(captchaStyles);
+        await expect(page.locator('#login')).toHaveCSS('width', '288px');
         const nav = page.locator('.apda-unified-nav');
         await expect(nav).toHaveCSS('height', '56px');
         await expect(nav).toHaveCSS('font-family', /PT Sans/);
@@ -38,11 +44,14 @@ export async function testLogin(playground) {
         await expect(page.locator('#nav a').last()).toHaveCSS('color', 'rgb(163, 204, 255)');
         await page.click('#nav a[href*="lostpassword"]');
         await expect(page.locator('#lostpasswordform')).toBeVisible();
-        await expect(page.locator('#lostpasswordform')).toHaveCSS('min-width', '0px');
+        await page.addStyleTag(captchaStyles);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
         await page.goto(login + '?interim-login=1');
         await expect(nav).toHaveCount(0);
         await page.setViewportSize({width: 1280, height: 850});
         await page.goto(login);
+        await page.addStyleTag(captchaStyles);
+        await expect(page.locator('#login')).toHaveCSS('width', '410px');
         await expect(nav).toHaveCSS('background-color', 'rgb(16, 49, 93)');
         await page.fill('#user_login', 'admin');
         await page.fill('#user_pass', 'password');
