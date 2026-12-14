@@ -33,9 +33,9 @@ $describe = static function (array $side): string {
     <svg class="sheet" viewBox="0 0 540 259" role="img" aria-labelledby="flow-title">
         <title id="flow-title"><?php echo esc_html($case[0] . ' Government: ' . $describe($case[1]) . '. Opposition: ' . $describe($case[2]) . '.'); ?></title>
         <g class="ruling">
-            <path d="M0 46H540M0 85H540M0 250H540"/>
+            <path d="M0 46H540M0 85H540"/>
             <path class="note-line" d="M0 123H540M0 160H540M0 205H540M0 241H540"/>
-            <path class="edge" d="M268 46V250M272 46V250"/>
+            <path class="edge" d="M268 46V241M272 46V241"/>
         </g>
         <defs>
             <mask id="flow-ink" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="540" height="259"/>

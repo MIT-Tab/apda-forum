@@ -25,7 +25,7 @@ use crate::{
     permissions, reactions,
 };
 
-const ASSET_VERSION: &str = "7";
+const ASSET_VERSION: &str = "8";
 
 const APDA_NAV_CSS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.css");
 const APDA_NAV_JS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.js");
@@ -36,8 +36,20 @@ const FONT_500: &[u8] = include_bytes!("../assets/fonts/bvp-500.woff2");
 const FONT_600: &[u8] = include_bytes!("../assets/fonts/bvp-600.woff2");
 const FONT_700: &[u8] = include_bytes!("../assets/fonts/bvp-700.woff2");
 
+// All forum counters use regular plurals (post/posts, view/views, etc.).
+fn count_label(count: i64, label: &str) -> String {
+    let mut digits = count.to_string();
+    let len = digits.len();
+    for offset in (3..len - usize::from(count < 0)).step_by(3) {
+        digits.insert(len - offset, ',');
+    }
+    let suffix = if count == 1 { "" } else { "s" };
+    format!("{digits} {label}{suffix}")
+}
+
 static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
     let mut env = Environment::new();
+    env.add_filter("count_label", count_label);
     env.set_auto_escape_callback(|_| AutoEscape::Html);
     let views: &[(&str, &str)] = &[
         ("base.html", include_str!("../templates/base.html")),
@@ -73,13 +85,6 @@ struct Breadcrumb {
     url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-struct PageItem {
-    num: Option<i64>,
-    url: String,
-    active: bool,
-}
-
 #[derive(Debug, Clone, Serialize)]
 struct Pagination {
     page: i64,
@@ -88,51 +93,25 @@ struct Pagination {
     prev_url: Option<String>,
     next_url: Option<String>,
     last_url: Option<String>,
-    items: Vec<PageItem>,
+    filters: Vec<(String, String)>,
 }
 
 impl Pagination {
     fn new(base_url: &str, page: i64, total_pages: i64) -> Self {
         let total_pages = total_pages.max(1);
         let page = page.clamp(1, total_pages);
-        if total_pages <= 1 {
-            return Self {
-                page,
-                total_pages,
-                first_url: None,
-                prev_url: None,
-                next_url: None,
-                last_url: None,
-                items: Vec::new(),
-            };
-        }
         let sep = if base_url.contains('?') { '&' } else { '?' };
         let page_url = |p: i64| format!("{base_url}{sep}part={p}");
-        let mut nums = vec![1, total_pages];
-        for p in (page - 2).max(1)..=(page + 2).min(total_pages) {
-            nums.push(p);
-        }
-        nums.sort_unstable();
-        nums.dedup();
-        let mut items = Vec::with_capacity(nums.len() + 2);
-        let mut prev_num: Option<i64> = None;
-        for num in nums {
-            if let Some(prev) = prev_num
-                && num - prev > 1
-            {
-                items.push(PageItem {
-                    num: None,
-                    url: String::new(),
-                    active: false,
-                });
-            }
-            items.push(PageItem {
-                num: Some(num),
-                url: page_url(num),
-                active: num == page,
-            });
-            prev_num = Some(num);
-        }
+        // GET forms replace the query string. Re-submit search and directory
+        // filters when a reader jumps directly to a page.
+        let filters = base_url
+            .split_once('?')
+            .map(|(_, query)| {
+                url::form_urlencoded::parse(query.as_bytes())
+                    .into_owned()
+                    .collect()
+            })
+            .unwrap_or_default();
         Self {
             page,
             total_pages,
@@ -140,7 +119,7 @@ impl Pagination {
             prev_url: (page > 1).then(|| page_url(page - 1)),
             next_url: (page < total_pages).then(|| page_url(page + 1)),
             last_url: (page < total_pages).then(|| page_url(total_pages)),
-            items,
+            filters,
         }
     }
 }
@@ -2407,39 +2386,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pagination_includes_first_last_and_ellipses() {
+    fn forum_count_labels() {
+        assert_eq!(count_label(0, "Topic"), "0 Topics");
+        assert_eq!(count_label(1, "post"), "1 post");
+        assert_eq!(count_label(1_234_567, "view"), "1,234,567 views");
+    }
+
+    #[test]
+    fn pagination_keeps_filters_and_omits_unavailable_links() {
         let p1 = Pagination::new("/forum/topic/intros/", 1, 93);
         assert_eq!(p1.first_url, None);
         assert_eq!(p1.prev_url, None);
         assert_eq!(p1.next_url.as_deref(), Some("/forum/topic/intros/?part=2"));
         assert_eq!(p1.last_url.as_deref(), Some("/forum/topic/intros/?part=93"));
-        let nums: Vec<Option<i64>> = p1.items.iter().map(|i| i.num).collect();
-        assert_eq!(nums, vec![Some(1), Some(2), Some(3), None, Some(93)]);
+        assert!(p1.filters.is_empty());
 
-        let mid = Pagination::new("/forum/search/?keywords=apda", 47, 93);
+        let mid = Pagination::new("/forum/search/?keywords=a%26b+test&search_in=posts", 47, 93);
         assert_eq!(
-            mid.first_url.as_deref(),
-            Some("/forum/search/?keywords=apda&part=1")
+            mid.prev_url.as_deref(),
+            Some("/forum/search/?keywords=a%26b+test&search_in=posts&part=46")
         );
         assert_eq!(
-            mid.last_url.as_deref(),
-            Some("/forum/search/?keywords=apda&part=93")
-        );
-        let nums: Vec<Option<i64>> = mid.items.iter().map(|i| i.num).collect();
-        assert_eq!(
-            nums,
+            mid.filters,
             vec![
-                Some(1),
-                None,
-                Some(45),
-                Some(46),
-                Some(47),
-                Some(48),
-                Some(49),
-                None,
-                Some(93)
+                ("keywords".into(), "a&b test".into()),
+                ("search_in".into(), "posts".into())
             ]
         );
+        let html = TEMPLATES
+            .get_template("_pagination.html")
+            .unwrap()
+            .render(context! {pagination => mid})
+            .unwrap();
+        assert!(html.contains("Page 47 of 93"));
+        assert!(html.contains(r#"name="keywords" value="a&amp;b test""#));
+        assert!(html.contains(r#"name="search_in" value="posts""#));
+        assert!(html.contains(r#"min="1" max="93""#));
 
         let last = Pagination::new("/forum/topic/intros/", 93, 93);
         assert_eq!(last.next_url, None);

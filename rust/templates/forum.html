@@ -29,10 +29,8 @@
       <a class="forum-title" href="/forum/forum/{{ sf.slug }}/">{{ sf.name }}</a>
       {% if sf.status == "closed" %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
       {% if sf.description %}<p class="forum-description">{{ sf.description }}</p>{% endif %}
-      <div class="forum-meta-mobile">{{ sf.topic_count }} Topics &middot; {{ sf.post_count }} Posts</div>
+      <div class="forum-meta">{{ sf.topic_count | count_label("Topic") }} &middot; {{ sf.post_count | count_label("Post") }}</div>
     </div>
-    <div class="forum-stats"><strong>{{ sf.topic_count }}</strong> Topics<br><strong>{{ sf.post_count }}</strong> Posts</div>
-    <div class="forum-poster"></div>
   </div>
   {% endfor %}
 </section>
@@ -40,7 +38,7 @@
 
 {% if data.sticky_topics %}
 <section class="content-container" aria-label="Sticky Topics">
-  <div class="title-element"><span>Sticky Topics</span></div>
+  <div class="title-element"><span>Sticky Topics</span><span class="last-post-heading">Last post</span></div>
   {% for t in data.sticky_topics %}
   {% set read = t.id in read_topics %}
   <div class="topic-element topic-sticky{% if read %} is-read{% endif %}">
@@ -49,11 +47,10 @@
       <a class="topic-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
       {% if t.closed %}<span class="af-badge af-badge-closed">Closed</span>{% endif %}
       <div class="forum-description">By <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a>{% if t.pages > 1 %} &middot; <a href="/forum/topic/{{ t.slug }}/?part={{ t.pages }}">Last page ({{ t.pages }})</a>{% endif %}</div>
-      <div class="forum-meta-mobile">{{ t.answers }} Answers &middot; {{ t.views }} Views</div>
     </div>
-    <div class="forum-stats"><strong>{{ t.answers }}</strong> Answers<br><strong>{{ t.views }}</strong> Views</div>
+    <div class="forum-stats"><span>{{ t.answers | count_label("Answer") }}</span><span>{{ t.views | count_label("View") }}</span></div>
     <div class="forum-poster">
-      {% if t.last_author_name %}Last post by <a href="/forum/profile/{{ t.last_author_slug }}/">{{ t.last_author_name }}</a><br>{{ t.last_post_rel }}{% endif %}
+      {% if t.last_author_name %}<span class="last-post-prefix">Last post </span>by <a href="/forum/profile/{{ t.last_author_slug }}/">{{ t.last_author_name }}</a><br>{{ t.last_post_rel }}{% endif %}
     </div>
   </div>
   {% endfor %}
@@ -61,7 +58,7 @@
 {% endif %}
 
 <section class="content-container" aria-label="Topics">
-  <div class="title-element"><span>Topics</span><span>{{ data.total_topics }}</span></div>
+  <div class="title-element"><span>Topics ({{ data.total_topics }})</span><span class="last-post-heading">Last post</span></div>
   {% if not data.topics %}
   <div style="padding:20px;color:var(--apda-muted)">No topics in this forum yet.</div>
   {% endif %}
@@ -74,11 +71,10 @@
       {% if not t.approved %}<span class="af-badge af-badge-danger">Unapproved</span>{% endif %}
       <a class="topic-title" href="/forum/topic/{{ t.slug }}/">{{ t.name }}</a>
       <div class="forum-description">By <a href="/forum/profile/{{ t.author_slug }}/">{{ t.author_name }}</a>{% if t.pages > 1 %} &middot; <a href="/forum/topic/{{ t.slug }}/?part={{ t.pages }}">Last page ({{ t.pages }})</a>{% endif %}</div>
-      <div class="forum-meta-mobile">{{ t.answers }} Answers &middot; {{ t.views }} Views</div>
     </div>
-    <div class="forum-stats"><strong>{{ t.answers }}</strong> Answers<br><strong>{{ t.views }}</strong> Views</div>
+    <div class="forum-stats"><span>{{ t.answers | count_label("Answer") }}</span><span>{{ t.views | count_label("View") }}</span></div>
     <div class="forum-poster">
-      {% if t.last_author_name %}Last post by <a href="/forum/profile/{{ t.last_author_slug }}/">{{ t.last_author_name }}</a><br>{{ t.last_post_rel }}{% endif %}
+      {% if t.last_author_name %}<span class="last-post-prefix">Last post </span>by <a href="/forum/profile/{{ t.last_author_slug }}/">{{ t.last_author_name }}</a><br>{{ t.last_post_rel }}{% endif %}
     </div>
   </div>
   {% endfor %}

@@ -2,29 +2,32 @@
 {% block content %}
 <div class="af-page-head">
   <div>
-    <h1 class="main-title">
-      {% if topic.sticky > 0 %}<span class="af-badge af-badge-sticky">Pinned</span> {% endif %}
-      {% if topic.closed %}<span class="af-badge af-badge-closed">Closed</span> {% endif %}
-      {% if not topic.approved %}<span class="af-badge af-badge-danger">Unapproved</span> {% endif %}
-      {{ topic.name }}
-    </h1>
-    <p class="af-page-sub">{{ topic.total_posts }} posts &middot; {{ topic.views }} views</p>
+    <h1 class="main-title">{{ topic.name }}</h1>
+    <p class="af-page-sub">
+      {% if topic.sticky > 0 %}<span class="af-badge af-badge-sticky">Pinned</span> &middot; {% endif %}
+      {% if topic.closed %}<span class="af-badge af-badge-closed">Closed</span> &middot; {% endif %}
+      {% if not topic.approved %}<span class="af-badge af-badge-danger">Unapproved</span> &middot; {% endif %}
+      {{ topic.total_posts | count_label("post") }} &middot; {{ topic.views | count_label("view") }}
+    </p>
   </div>
-  <div style="display:flex;flex-wrap:wrap;gap:6px">
-    {% if topic.can_reply %}<a class="af-btn af-btn-primary" href="#af-reply-box">Reply</a>{% endif %}
+</div>
+<div class="af-topic-tools">
+  {% include "_pagination.html" %}
+  {% if topic.can_reply or topic.can_moderate or topic.can_delete_topic %}
+  <div class="af-topic-actions">
     {% if topic.can_moderate %}
-      <form method="post" action="/forum/topic/{{ topic.id }}/sticky" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="af-btn af-btn-sm" type="submit">{% if topic.sticky > 0 %}Unpin{% else %}Pin{% endif %}</button></form>
-      <form method="post" action="/forum/topic/{{ topic.id }}/close" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="af-btn af-btn-sm" type="submit">{% if topic.closed %}Reopen{% else %}Close{% endif %}</button></form>
-      {% if not topic.approved %}<form method="post" action="/forum/topic/{{ topic.id }}/approve" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="af-btn af-btn-sm af-btn-primary" type="submit">Approve</button></form>{% endif %}
+      <form method="post" action="/forum/topic/{{ topic.id }}/sticky"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="af-btn af-btn-sm" type="submit">{% if topic.sticky > 0 %}Unpin{% else %}Pin{% endif %}</button></form>
+      <form method="post" action="/forum/topic/{{ topic.id }}/close"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="af-btn af-btn-sm" type="submit">{% if topic.closed %}Reopen{% else %}Close{% endif %}</button></form>
+      {% if not topic.approved %}<form method="post" action="/forum/topic/{{ topic.id }}/approve"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="af-btn af-btn-sm af-btn-primary" type="submit">Approve</button></form>{% endif %}
       <a class="af-btn af-btn-sm" href="/forum/movetopic/{{ topic.id }}/">Move</a>
     {% endif %}
     {% if topic.can_delete_topic %}
-      <form method="post" action="/forum/topic/{{ topic.id }}/delete" style="display:inline" onsubmit="return confirm('Delete this entire topic?')"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="af-btn af-btn-sm af-btn-danger" type="submit">Delete Topic</button></form>
+      <form method="post" action="/forum/topic/{{ topic.id }}/delete" onsubmit="return confirm('Delete this entire topic?')"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="af-btn af-btn-sm af-btn-danger" type="submit" aria-label="Delete topic">Delete<span class="af-topic-label"> topic</span></button></form>
     {% endif %}
+    {% if topic.can_reply %}<a class="af-btn af-btn-primary" href="#af-reply-box"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1 0 7l6 6V9c4 0 7 1 10 5-1-7-4-9-10-9Z" fill="currentColor"/></svg>Reply</a>{% endif %}
   </div>
+  {% endif %}
 </div>
-
-{% include "_pagination.html" %}
 
 {% if topic.poll %}
 <section class="content-container" aria-label="Poll">
@@ -63,80 +66,75 @@
 
 {% for p in topic.posts %}
 <article class="post-element" id="postid-{{ p.id }}">
-  <header class="forum-post-header-container">
-    <a href="#postid-{{ p.id }}" title="{{ p.date_full }}" style="color:inherit;font-weight:600">#{{ p.number }} &middot; {{ p.date_rel }}</a>
-    <div class="post-header-actions">
+  <header class="post-author">
+    {% if options.enable_avatars %}<img class="af-post-avatar" src="{{ p.author.avatar_url }}" alt="" loading="lazy" width="56" height="56">{% endif %}
+    <a class="af-author-name{% if p.author.usergroups %} af-group-color{% endif %}" href="/forum/profile/{{ p.author.slug }}/"{% if p.author.usergroups %} style="--group-color:{{ p.author.usergroups[0].color }}"{% endif %}>{{ p.author.name }}</a>
+    <a class="af-post-date" href="#postid-{{ p.id }}" title="{{ p.date_full }}">#{{ p.number }} &middot; {{ p.date_rel }}</a>
+    <div class="af-author-meta">
+      <span>{{ p.author.role_label }}</span>
+      {% if p.author.is_topic_author and options.highlight_authors %}<span>Topic author</span>{% endif %}
+      {% if options.show_author_posts_counter %}<span>{{ p.author.post_count | count_label("Post") }}</span>{% endif %}
+      {% if options.enable_reputation and p.author.reputation > 0 %}
+      <span class="af-rep-stars" title="Reputation tier {{ p.author.reputation }}/5">{% for _ in range(p.author.reputation) %}&#9733;{% endfor %}</span>
+      {% endif %}
+      {% for ug in p.author.usergroups %}<span class="af-ug-tag af-group-color" style="--group-color:{{ ug.color }}">{{ ug.name }}</span>{% endfor %}
+    </div>
+    {% if current_user and current_user.is_site_admin and p.author.id > 0 %}
+    <div class="apda-perms-row">
+      <a class="apda-edit-permissions" href="{{ site_url }}/wp-admin/user-edit.php?user_id={{ p.author.id }}" target="_blank" rel="noopener">Edit perms</a>
+      {% if has_apda_members_group and p.author.id != current_user.id and not p.author.is_site_admin %}
+      <form class="apda-permissions-form" method="post" action="/forum/permissions/grant/{{ p.author.id }}" target="_blank" rel="noopener">
+        <input type="hidden" name="csrf_token" value="{{ csrf_perms }}">
+        <button class="apda-add-permissions" type="submit">Add perms</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </header>
+  <div class="post-message">{{ p.html | safe }}</div>
+  {% if p.attachments %}
+  <div class="af-attachments">
+    {% for att in p.attachments %}
+      {% if att.is_image and options.uploads_show_thumbnails %}
+      <a class="af-att-thumb" href="{{ att.url }}" target="_blank" rel="noopener"><img src="{{ att.url }}" alt="{{ att.filename }}" loading="lazy"></a>
+      {% else %}
+      <a class="af-att-file" href="{{ att.url }}" target="_blank" rel="noopener">&#128206; {{ att.filename }}</a>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if p.edited_text %}<div class="af-post-edit">{{ p.edited_text }}</div>{% endif %}
+  {% if p.author.signature %}<div class="af-post-sig">{{ p.author.signature }}</div>{% endif %}
+
+  <footer class="post-footer">
+    {% if options.enable_reactions %}
+      <div class="af-reactions" data-csrf="{{ csrf_react }}">
+        {% for r in p.reactions %}
+        <button type="button" class="af-react-pill{% if r.active %} is-active{% endif %}" data-react-post="{{ p.id }}" data-react-key="{{ r.key }}" title="{{ r.tooltip }}" aria-pressed="{{ 'true' if r.active else 'false' }}">{{ r.emoji }} {{ r.count }}</button>
+        {% endfor %}
+        {% if current_user and not current_user.is_banned %}
+        <details class="af-react-picker">
+          <summary aria-label="Add reaction" title="Add reaction"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 2a8 8 0 1 0 6 6M13 4h6m-3-3v6M6 12q4 5 8 0M7 7v2m5-2v2"/></svg></summary>
+          <div class="af-react-picker-grid" role="group" aria-label="Choose a reaction">
+            {% for choice in reaction_palette %}
+            <button type="button" class="af-react-choice" data-react-post="{{ p.id }}" data-react-key="{{ choice.key }}" title="{{ choice.label }}" aria-label="{{ choice.label }}">{{ choice.emoji }}</button>
+            {% endfor %}
+          </div>
+        </details>
+        {% endif %}
+      </div>
+    {% endif %}
+    <div class="post-actions">
       {% if topic.can_reply %}<button type="button" class="post-action-link" data-quote-post="{{ p.id }}" data-quote-author="{{ p.author.name }}" data-quote-text="{{ p.raw_excerpt }}">Quote</button>{% endif %}
       {% if p.can_edit %}<a class="post-action-link" href="/forum/editpost/{{ p.id }}/">Edit</a>{% endif %}
       {% if p.can_delete %}
-      <form method="post" action="/forum/post/{{ p.id }}/delete" style="display:inline" onsubmit="return confirm('Delete this post?')"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="post-action-link is-danger" type="submit">Delete</button></form>
+      <form method="post" action="/forum/post/{{ p.id }}/delete" onsubmit="return confirm('Delete this post?')"><input type="hidden" name="csrf_token" value="{{ csrf_mod }}"><button class="post-action-link is-danger" type="submit">Delete</button></form>
       {% endif %}
       {% if current_user and options.reports_enabled and current_user.id != p.author.id %}
-      <form method="post" action="/forum/report/{{ p.id }}" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf_report }}"><button class="post-action-link" type="submit">Report</button></form>
+      <form method="post" action="/forum/report/{{ p.id }}"><input type="hidden" name="csrf_token" value="{{ csrf_report }}"><button class="post-action-link" type="submit">Report</button></form>
       {% endif %}
     </div>
-  </header>
-  <div class="post-wrapper">
-    <aside class="post-author">
-      {% if options.enable_avatars %}<img class="af-post-avatar" src="{{ p.author.avatar_url }}" alt="" loading="lazy" width="80" height="80">{% endif %}
-      <div>
-        <a class="af-author-name" href="/forum/profile/{{ p.author.slug }}/"{% if p.author.usergroups %} style="color:{{ p.author.usergroups[0].color }}"{% endif %}>{{ p.author.name }}</a>
-        {% if current_user and current_user.is_site_admin and p.author.id > 0 %}
-        <div class="apda-perms-row">
-          <a class="apda-edit-permissions" href="{{ site_url }}/wp-admin/user-edit.php?user_id={{ p.author.id }}" target="_blank" rel="noopener">Edit perms</a>
-          {% if has_apda_members_group and p.author.id != current_user.id and not p.author.is_site_admin %}
-          <form class="apda-permissions-form" method="post" action="/forum/permissions/grant/{{ p.author.id }}" target="_blank" rel="noopener">
-            <input type="hidden" name="csrf_token" value="{{ csrf_perms }}">
-            <button class="apda-add-permissions" type="submit">Add perms</button>
-          </form>
-          {% endif %}
-        </div>
-        {% endif %}
-        {% if options.enable_reputation and p.author.reputation > 0 %}
-        <div class="af-rep-stars" title="Reputation tier {{ p.author.reputation }}/5">{% for _ in range(p.author.reputation) %}&#9733;{% endfor %}</div>
-        {% endif %}
-        <div class="af-author-meta">{{ p.author.role_label }}{% if p.author.is_topic_author and options.highlight_authors %} &middot; Topic Author{% endif %}</div>
-        {% if options.show_author_posts_counter %}<div class="af-author-meta">{{ p.author.post_count }} Posts</div>{% endif %}
-        {% for ug in p.author.usergroups %}<span class="af-ug-tag" style="color:{{ ug.color }}">{{ ug.name }}</span>{% endfor %}
-      </div>
-    </aside>
-    <div class="post-message-col">
-      <div class="post-message">{{ p.html | safe }}</div>
-      {% if p.attachments %}
-      <div class="af-attachments">
-        {% for att in p.attachments %}
-          {% if att.is_image and options.uploads_show_thumbnails %}
-          <a class="af-att-thumb" href="{{ att.url }}" target="_blank" rel="noopener"><img src="{{ att.url }}" alt="{{ att.filename }}" loading="lazy"></a>
-          {% else %}
-          <a class="af-att-file" href="{{ att.url }}" target="_blank" rel="noopener">&#128206; {{ att.filename }}</a>
-          {% endif %}
-        {% endfor %}
-      </div>
-      {% endif %}
-      {% if p.edited_text %}<div class="af-post-edit">{{ p.edited_text }}</div>{% endif %}
-      {% if p.author.signature %}<div class="af-post-sig">{{ p.author.signature }}</div>{% endif %}
-
-      {% if options.enable_reactions %}
-      <footer class="post-footer">
-        <div class="af-reactions" data-csrf="{{ csrf_react }}">
-          {% for r in p.reactions %}
-          <button type="button" class="af-react-pill{% if r.active %} is-active{% endif %}" data-react-post="{{ p.id }}" data-react-key="{{ r.key }}" title="{{ r.tooltip }}" aria-pressed="{{ r.active }}">{{ r.emoji }} {{ r.count }}</button>
-          {% endfor %}
-          {% if current_user and not current_user.is_banned %}
-          <details class="af-react-picker">
-            <summary aria-label="Add reaction" title="Add reaction">+</summary>
-            <div class="af-react-picker-grid" role="group" aria-label="Choose a reaction">
-              {% for choice in reaction_palette %}
-              <button type="button" class="af-react-choice" data-react-post="{{ p.id }}" data-react-key="{{ choice.key }}" title="{{ choice.label }}" aria-label="{{ choice.label }}">{{ choice.emoji }}</button>
-              {% endfor %}
-            </div>
-          </details>
-          {% endif %}
-        </div>
-      </footer>
-      {% endif %}
-    </div>
-  </div>
+  </footer>
 </article>
 {% endfor %}
 
