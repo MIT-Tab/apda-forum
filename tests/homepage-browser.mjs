@@ -1,102 +1,94 @@
 import { chromium, expect } from '@playwright/test';
 
-// Exercise the real PHP partial and plugin assets without installing the
-// APDA-specific header plugin or putting a test route on a WordPress site.
-export async function testFlows(playground) {
-    const partial = await playground.run({code: `<?php
+// Render the actual PHP template in Playground with a fixed calendar. Only the
+// homepage markup and plugin assets go to the browser, no remote APDA assets.
+export async function testHomepage(playground) {
+    const rendered = await playground.run({code: `<?php
         require '/wordpress/wp-load.php';
-        require WP_PLUGIN_DIR . '/asgaros-forum/integrations/homepage/flow.php';`});
-    const html = new TextDecoder().decode(partial.bytes);
+        $root = WP_PLUGIN_DIR . '/asgaros-forum/';
+        require_once $root . 'scripts/deploy/apda-brand.php';
+        $fields = ['format' => '', 'invite' => '', 'tournament' => ''];
+        $past = ['start' => '20200101', 'end' => '20200102'];
+        $weekend = ['start' => '20990108', 'end' => '20990110'];
+        $events = [
+            ['name' => 'Columbia', 'tournament' => 'https://results.apda.online/core/tournaments/1267'] + $past + $fields,
+            ['name' => 'In person'] + $weekend + $fields,
+            ['name' => 'Online Open', 'format' => 'Online, Open', 'tournament' => 'https://results.apda.online/core/tournaments/123', 'invite' => 'https://example.org/invite'] + $weekend + $fields,
+            ['name' => 'APDA Meeting'] + $weekend + $fields,
+        ];
+        foreach ([11,12,13,14,15] as $day) {
+            $events[] = ['name' => 'Host ' . $day, 'start' => '209902' . $day, 'end' => '209902' . ($day+1)] + $fields;
+        }
+        set_transient('apda_home_calendar_v2', $events, 120);
+        set_transient('apda_recent_results_embed_v2', require $root . 'tests/homepage-fixture.php', 120);
+        require $root . 'integrations/homepage/front.php';`});
+    const main = new TextDecoder().decode(rendered.bytes).match(/<main id="apda-home">[\s\S]*?<\/main>/);
+    if (!main) throw new Error('Homepage failed to render: ' + rendered.errors);
+    const url = process.env.FORUM_URL + '/wp-content/plugins/asgaros-forum/';
     const browser = await chromium.launch();
     try {
+        await testWordPressTheme(browser, url);
         const page = await browser.newPage({viewport: {width: 390, height: 844}});
         const errors = [];
-        page.on('pageerror', e => errors.push(e.message));
-        const url = process.env.FORUM_URL + '/wp-content/plugins/asgaros-forum/';
-        await page.route(url, route => route.fulfill({
-            contentType: 'text/html',
-            body: `<!doctype html><meta charset="utf-8"><body class="apda-front"><link rel="stylesheet" href="skin/apda-web/apda-web.css">
-                <link rel="stylesheet" href="skin/apda-home.css"><link rel="stylesheet" href="skin/apda-web/wordpress.css">
-                <main id="apda-home"><div class="paper">${html}</div></main><script src="js/apda-home.js"></script>`
-        }));
-        await testWordPressTheme(browser, url);
-        await testDigest(browser, url);
-        const time = new Date('2026-12-25T04:59:40Z');
-        await page.clock.install({time});
-        await page.clock.pauseAt(new Date(+time + 5000));
-        await page.goto(url);
-        await expect(page.locator('.flow.running')).toBeVisible();
-        const motion = page.locator('.motion');
-        const notes = page.locator('.notes');
-        const hiddenLines = page.locator('.argument:not(:visible)');
-        const opacity = () => notes.evaluate(node => Number(getComputedStyle(node).opacity));
-        const readCase = () => page.evaluate(() => {
-            const text = document.querySelector('.motion').textContent;
-            const sides = ['gov', 'opp'].map(side =>
-                Array.from(document.querySelectorAll('.' + side + ' .point'), point =>
-                    Array.from(point.querySelectorAll('.argument'), line => line.textContent).join(' ')).join('. '));
-            const title = text + ' Government: ' + sides[0] + '. Opposition: ' + sides[1] + '.';
-            if (title !== document.querySelector('#flow-title').textContent) throw new Error('Mismatched flow title: ' + text);
-            for (const line of document.querySelectorAll('.motion, .argument')) {
-                const {x, width} = line.getBBox();
-                const left = line.closest('.opp') ? 315 : line.closest('.gov') ? 31 : 0;
-                const right = line.closest('.gov') ? 255 : 540;
-                if (x < left || x + width > right) throw new Error('Flow text out of bounds: ' + text);
-            }
-            return text;
-        });
-        const first = await readCase();
-        await expect(page.locator('.flow button, .pen, .draft')).toHaveCount(0);
-        await expect(hiddenLines).toHaveCount(4);
-        for (const side of ['gov', 'opp']) {
-            await expect(page.locator('.' + side + ' .point')).toHaveCount(2);
-            await expect(page.locator('.' + side + ' .point:first-of-type .argument:visible')).toHaveCount(2);
+        page.on('pageerror', error => errors.push(error.message));
+        await page.setContent(`<!doctype html><body class="apda-front">${main[0]}</body>`);
+        for (const file of ['apda-home.css', 'apda-web/apda-web.css', 'apda-web/wordpress.css']) {
+            await page.addStyleTag({url: url + 'skin/' + file});
         }
-        // The first stroke writes the number, then the argument itself.
-        const stroke = page.locator('#flow-ink path').nth(1);
-        const offset = () => stroke.evaluate(path => parseFloat(path.style.strokeDashoffset));
-        await page.clock.fastForward(750);
-        const start = await offset();
-        await page.clock.fastForward(250);
-        expect(await offset()).toBeLessThan(start);
-        await page.clock.fastForward(8900);
-        await expect(notes.locator('[mask]')).toHaveCount(1);
-        await page.clock.fastForward(200);
-        await expect(notes.locator('[mask]')).toHaveCount(0);
-        await expect(hiddenLines).toHaveCount(0);
-        await page.clock.fastForward(9000);
-        expect(await opacity()).toBe(1);
-        await page.clock.fastForward(600);
-        expect(await opacity()).toBeCloseTo(0.5, 1);
-        await expect(motion).toHaveText(first);
-        await page.clock.fastForward(400);
-        await expect(hiddenLines).toHaveCount(4);
-        await page.clock.fastForward(300);
-        expect(await opacity()).toBeCloseTo(0.5, 1);
-        await expect(motion).toHaveText(/gifts or coal/);
-        await expect(page.locator('.lights')).toBeVisible();
-        await readCase();
+        const rows = page.locator('#events .event:visible');
+        await expect(rows).toHaveCount(6);
+        await expect(page.locator('#events a[href="https://example.org/invite"]')).toBeVisible();
+        await expect(page.locator('#events a[href$="/123"]')).toBeVisible();
+        await expect(page.locator('.recap li a')).toHaveCount(3);
+        await expect(page.locator('.filters')).toBeHidden();
 
-        await page.emulateMedia({reducedMotion: 'reduce'});
-        await expect(notes.locator('[mask]')).toHaveCount(0);
-        await expect(hiddenLines).toHaveCount(0);
-        expect(await opacity()).toBe(1);
-        await page.clock.fastForward(25000);
-        await expect(motion).toHaveText(/gifts or coal/);
-        await page.emulateMedia({reducedMotion: 'no-preference'});
-        await expect(page.locator('.flow.running')).toBeVisible();
+        await page.addScriptTag({url: url + 'js/apda-home.js'});
+        await page.evaluate(() => document.fonts.ready);
+        const filter = page.locator('.filters summary');
+        const choose = async value => {
+            await filter.click();
+            await page.locator('[data-filter="' + value + '"]').click();
+            await expect(filter).toBeFocused();
+            await expect(page.locator('.filters div')).toBeHidden();
+        };
+        await filter.click();
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Escape');
+        await expect(filter).toBeFocused();
+        await expect(page.locator('.filters div')).toBeHidden();
 
-        // Simulate reading through the rest of the deck. The Christmas
-        // interlude must not displace or repeat a standard case.
-        const cases = new Set([first]);
-        for (let i = 1; i < 100; i++) {
-            await page.clock.fastForward(10050);
-            await page.clock.fastForward(10000);
-            cases.add(await readCase());
+        await choose('online');
+        await expect(rows).toHaveCount(1);
+        await expect(rows.locator('.date')).toHaveAttribute('rowspan', '1');
+        await expect(rows.locator('.short')).toHaveText('Online, Open');
+        await expect(rows.locator('.format')).toBeHidden();
+        await choose('league');
+        await expect(rows.first().locator('.date')).toHaveAttribute('rowspan', '2');
+        await expect(page.getByText('APDA Meeting')).toBeHidden();
+        await choose('past');
+        await expect(rows).toHaveCount(1);
+        await expect(rows.locator('.action a')).toHaveAttribute('href', /tournaments\/1267$/);
+        await choose('all');
+        await expect(rows.first().locator('.date')).toHaveAttribute('rowspan', '3');
+        await page.getByText('More dates').click();
+        await expect(rows).toHaveCount(8);
+        await page.getByText('Show fewer').click();
+        await expect(rows).toHaveCount(6);
+
+        const speech = page.locator('.speeches button').nth(3);
+        await speech.click();
+        await expect(page.locator('#explain')).toContainText('Member of Opposition');
+        await speech.click();
+        await expect(page.locator('#explain')).toBeHidden();
+        for (const width of [320, 390, 811, 1024, 1280]) {
+            await page.setViewportSize({width, height: 844});
+            await page.evaluate(() => document.documentElement.dataset.darkmode = 'dark');
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+            await expect(rows.first()).toHaveCSS('display', 'table-row');
+            await expect(rows.nth(1).locator('.format')).toBeVisible({visible: width > 980});
         }
-        expect(cases.size).toBe(100);
         expect(errors).toEqual([]);
-        console.log('Half-written flow, fade, Eastern midnight, reduced motion, case rotation and text bounds verified');
+        console.log('Homepage schedule, filters, results, and speech details verified');
     } finally {
         await browser.close();
     }
@@ -119,61 +111,5 @@ async function testWordPressTheme(browser, url) {
     await page.evaluate(() => document.documentElement.dataset.darkmode = 'dark');
     await expect(page.locator('#main')).toHaveCSS('background-color', 'rgb(9, 9, 9)');
     await expect(page.locator('#colophon a')).toHaveCSS('color', 'rgb(169, 206, 255)');
-    await page.close();
-}
-
-// The branded Results embed includes a linked speaker list for each tournament.
-async function testDigest(browser, url) {
-    const page = await browser.newPage({viewport: {width: 390, height: 844}});
-    const speaker = name => `<li><a class="apda-rr-speaker" href="/profiles/${name}">
-        <span class="apda-rr-speaker-body"><span class="apda-rr-person">${name}</span></span></a></li>`;
-    const group = names => `<div class="apda-rr-speakers-wrap">
-        <ul class="apda-rr-speakers">${names.map(speaker).join('')}</ul></div>`;
-    await page.setContent(`<body class="apda-front"><main id="apda-home"><div class="digest">
-        <header><details class="calendar"><summary>Calendar</summary>
-            <div class="calendar-links"><a href="#download">Download calendar</a></div>
-        </details></header>
-        <table id="events"><thead><tr><th>Date</th><th>Event</th><th>Format</th></tr></thead>
-            <tbody><tr><td>Jan 8–9</td><th><a href="/tournament">University Open</a> <small><a href="/invite">Invite</a></small></th><td>Online</td></tr></tbody>
-        </table>
-        ${group(['Alex', 'Taylor', 'Jordan'])}${group(['Robin'])}
-    </div></main></body>`);
-    await page.addStyleTag({url: url + 'skin/apda-web/wordpress.css'});
-    await page.addStyleTag({url: url + 'skin/apda-home.css'});
-    await expect(page.locator('#events tbody tr')).toHaveCSS('display', 'table-row');
-    await expect(page.locator('#events a[href="/invite"]')).toBeVisible();
-    await expect(page.locator('#events a[href="/tournament"]')).toBeVisible();
-    await expect(page.locator('.apda-rr-speaker:visible')).toHaveCount(4);
-    await page.addScriptTag({url: url + 'js/apda-home.js'});
-
-    const calendar = page.locator('.calendar summary');
-    const download = page.getByText('Download calendar');
-    await calendar.click();
-    await download.focus();
-    await page.keyboard.press('Escape');
-    await expect(calendar).toBeFocused();
-    await expect(download).toBeHidden();
-    await calendar.click();
-    await download.click();
-    await expect(download).toBeHidden();
-
-    const top = page.locator('.rankings summary');
-    await expect(top).toContainText('Alex');
-    await expect(page.getByText('Taylor')).toBeHidden();
-    await expect(page.getByText('Robin')).toBeVisible();
-    await calendar.click();
-    await page.keyboard.press('Tab');
-    await expect(download).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.locator('#events a[href="/tournament"]')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.locator('#events a[href="/invite"]')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(top).toBeFocused();
-    await expect(download).toBeHidden();
-    await page.keyboard.press('Enter');
-    await expect(page.getByText('Taylor')).toBeVisible();
-    await expect(page.getByText('Jordan')).toBeVisible();
-    await expect(page.locator('.rankings a[href="/profiles/Alex"]')).toBeVisible();
     await page.close();
 }

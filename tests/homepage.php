@@ -93,16 +93,16 @@ $remote = static function ($response, $request, $url) use ($yesterday, $today, $
     return ['response' => ['code' => 200], 'body' => $body . 'END:VCALENDAR'];
 };
 add_filter('pre_http_request', $remote, 10, 3);
-$upcoming = upcoming_events();
+$upcoming = upcoming_events(APDA\Homepage\season_events(), $today);
 forum_assert(count($upcoming) === 1 && $upcoming[0]['end'] === $tomorrow, 'Keep ongoing events, remove finished ones');
 remove_filter('pre_http_request', $remote);
 $offline = static fn() => new WP_Error('offline');
 add_filter('pre_http_request', $offline);
 delete_transient('apda_home_calendar_v2');
-forum_assert(upcoming_events() === $upcoming, 'A feed outage retains the last successful schedule');
+forum_assert(upcoming_events(APDA\Homepage\season_events(), $today) === $upcoming, 'A feed outage retains the last successful schedule');
 delete_transient('apda_home_calendar_v2_backup');
 delete_transient('apda_home_calendar_v2');
-forum_assert(upcoming_events() === [], 'Cold outage falls back to a schedule link');
+forum_assert(upcoming_events(APDA\Homepage\season_events(), $today) === [], 'Cold outage falls back to a schedule link');
 remove_filter('pre_http_request', $offline);
 
 $previous_query = $GLOBALS['wp_query'];
@@ -139,19 +139,44 @@ foreach (['css', 'js'] as $ext) {
     forum_assert(str_contains($homepage, 'apda-home.' . $ext . '?ver=' . $original_version . '-testrelease'), 'Homepage assets use the deployed version');
 }
 forum_assert(str_contains($homepage, 'wordpress.css?ver=' . $original_version . '-testrelease'), 'Load the shared theme with the homepage release');
-forum_assert(!str_contains($homepage, 'Government makes a case.') && str_contains($homepage, 'Novice guides') && str_contains($homepage, 'Speaking order &amp; maximum times'), 'Keep the first-round links and times without the paragraph');
+forum_assert(!str_contains($homepage, 'Government makes a case.') && str_contains($homepage, 'read the novice guides') && str_contains($homepage, 'Speaking order &amp; maximum times'), 'Keep the first-round links and times without the paragraph');
 forum_assert(!str_contains($homepage, 'From the Forum') && !str_contains($homepage, 'asgarosforum-widget') && !str_contains($homepage, 'All topics'), 'Keep forum activity off the homepage');
 forum_assert(str_contains($homepage, 'Upcoming events') && str_contains($homepage, 'Past results'), 'Keep events and results on the homepage');
-forum_assert(substr_count($homepage, 'class="point"') === 4 && substr_count($homepage, 'class="argument"') === 8, 'Render all four arguments without JavaScript');
-forum_assert(substr_count($homepage, '<time datetime=') === 4 && str_contains($homepage, 'APDA Meeting'), 'Give each event a date even on a shared weekend');
+forum_assert(!str_contains($homepage, 'flow-data') && str_contains($homepage, 'New to APDA?'), 'Use the Tab desk introduction without loading a case deck');
+forum_assert(str_contains($homepage, 'rowspan="4"') && str_contains($homepage, 'APDA Meeting'), 'Share one date across events with identical start and end dates');
+forum_assert(substr_count($homepage, 'data-description=') === 6, 'Explain all six speeches');
 forum_assert(str_contains($homepage, 'href="https://example.org/invite" aria-label="Sample Invitational invite">Sample Invitational</a>'), 'Link to invitations from event names');
 forum_assert(str_contains($homepage, 'href="https://results.apda.online/core/tournaments/123">Example Open</a>') && str_contains($homepage, 'href="https://example.org/open" aria-label="Example Open invite">Invite</a>'), 'Render tournament and invite as distinct links');
 forum_assert(str_contains($homepage, 'href="https://results.apda.online/core/tournaments/124">Results only</a>'), 'Keep results without an invite');
 forum_assert(str_contains($homepage, 'Motion wording guide') && !str_contains($homepage, '>Judging guide</a>'), 'Offer the current motion guide');
-forum_assert(str_contains($homepage, '<details class="calendar">') && str_contains($homepage, APDA\Homepage\SCHEDULE . 'apda.ics'), 'Make the full calendar available without JavaScript');
-forum_assert(substr_count($homepage, 'https://calendar.google.com/calendar/render?') === 3 && str_contains($homepage, "dates=$today%2F$tomorrow"), 'Offer each tournament once in the calendar menu and omit the meeting');
+forum_assert(str_contains($homepage, 'Download calendar') && str_contains($homepage, APDA\Homepage\SCHEDULE . 'apda.ics'), 'Make the full calendar available without JavaScript');
+forum_assert(substr_count($homepage, 'https://calendar.google.com/calendar/render?') === 4 && str_contains($homepage, "dates=$today%2F$tomorrow"), 'Allow saving individual events including league meetings');
 forum_assert(str_contains($homepage, 'apda-rr-iframe'), 'Preserve the results fallback when its feed is unavailable');
 forum_assert(!str_contains($homepage, 'class="next-date"') && !str_contains($homepage, 'You and a partner debate'), 'Keep the introduction compact');
+
+$widget = require __DIR__ . '/homepage-fixture.php';
+$pending = preg_replace('~<ul.*?</ul>~s', '<div class="apda-rr-speaker">No speaker results yet.</div>', $widget);
+$pending_cards = APDA\Homepage\result_cards($pending);
+forum_assert(count($pending_cards) === 1 && reset($pending_cards)['speakers'] === [], 'Show finals without listing a placeholder as a speaker');
+$second = str_replace(['1267','Columbia'], ['1268','Second host'], $widget);
+$cards = APDA\Homepage\result_cards($widget . $second);
+forum_assert(count($cards) === 2 && end($cards)['name'] === 'Second host', 'Keep all tournaments reported on the same weekend');
+$first_card = reset($cards);
+forum_assert($first_card['speakers'][1]['name'] === 'André Rivera' && $first_card['speakers'][1]['place'] === '2T', 'Preserve accents and tied speaker ranks');
+forum_assert(!APDA\Homepage\result_cards(str_replace('apda-rr-award', 'other', $widget)), 'Fall back to the embed if the standings markup changes');
+forum_assert(!APDA\Homepage\result_cards(str_replace('https://results.apda.online/core/teams/101', 'javascript:void(0)', $widget)), 'Reject unsafe team links');
+set_transient('apda_recent_results_embed_v2', $widget, 60);
+ob_start();
+APDA\Homepage\render_results([
+    ['name' => 'Columbia', 'start' => '20261204', 'end' => '20261206', 'tournament' => 'https://results.apda.online/core/tournaments/1267'],
+    ['name' => 'Earlier host', 'tournament' => 'https://results.apda.online/core/tournaments/1266'],
+]);
+$recap = ob_get_clean();
+forum_assert(str_contains($recap, 'George Washington wins at Columbia') && str_contains($recap, 'Dec 4–5'), 'Match results to the full weekend by URL');
+forum_assert(str_contains($recap, 'Earlier host') && substr_count($recap, 'tournaments/1267') === 1, 'Do not repeat the featured tab in the archive');
+forum_assert(str_contains($recap, '/core/debaters/104') && str_contains($recap, '/core/teams/101'), 'Keep team and speaker links');
+delete_transient('apda_recent_results_embed_v2');
+wp_cache_delete('apda_recent_results_embed_v2', 'apda');
 
 $GLOBALS['wp_query']->is_preview = true;
 forum_assert(front_template('default.php') === 'default.php', 'Leave editor previews untouched');
