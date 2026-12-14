@@ -128,7 +128,7 @@ if (!class_exists('ApdaBrandChrome')) {
             $tree = $build(0);
 
             // Append staff/admin dropdown (replaces the frontend WordPress Admin Bar).
-            if (is_user_logged_in() && current_user_can('edit_posts')) {
+            if (!doing_action('login_header') && is_user_logged_in() && current_user_can('edit_posts')) {
                 $current_url = self::current_url();
                 $admin_children = array(
                     array('id' => 0, 'title' => 'WP Dashboard', 'url' => admin_url(), 'target' => '', 'noPjax' => true, 'children' => array()),
@@ -184,7 +184,9 @@ if (!class_exists('ApdaBrandChrome')) {
 
         public static function render_unified_header() {
             $is_forum    = self::is_forum_request();
-            $current_url = self::current_url();
+            // Login and recovery URLs can contain private continuation parameters.
+            $account_page = doing_action('login_header');
+            $current_url = $account_page ? home_url('/') : self::current_url();
             $logged_in   = is_user_logged_in();
             $user_label  = '';
             $user_init   = '';
@@ -214,7 +216,7 @@ if (!class_exists('ApdaBrandChrome')) {
     </a>
 
     <div class="apda-pillar-bar" role="navigation" aria-label="APDA Sections">
-      <a class="apda-pillar-link<?php echo !$is_forum ? ' is-active' : ''; ?>" href="https://apda.online/"<?php echo !$is_forum ? ' aria-current="page"' : ''; ?>>Home</a>
+      <a class="apda-pillar-link<?php echo !$account_page && !$is_forum ? ' is-active' : ''; ?>" href="https://apda.online/"<?php echo !$account_page && !$is_forum ? ' aria-current="page"' : ''; ?>>Home</a>
       <a class="apda-pillar-link<?php echo $is_forum ? ' is-active' : ''; ?>" href="https://apda.online/forum/" data-no-pjax<?php echo $is_forum ? ' aria-current="page"' : ''; ?>>Forum</a>
       <a class="apda-pillar-link" href="https://results.apda.online/" data-no-pjax>Standings</a>
     </div>
@@ -271,6 +273,7 @@ if (!class_exists('ApdaBrandChrome')) {
       </svg>
     </button>
 
+    <?php if (!$account_page): ?>
     <div class="apda-hdr-auth">
       <?php if ($logged_in): ?>
         <a class="apda-hdr-user" href="https://results.apda.online/core/my-profile/" data-no-pjax title="<?php echo esc_attr($user_label); ?>">
@@ -282,6 +285,7 @@ if (!class_exists('ApdaBrandChrome')) {
         <a class="apda-hdr-btn" href="<?php echo esc_url($login_url); ?>" data-no-pjax>Sign In</a>
       <?php endif; ?>
     </div>
+    <?php endif; ?>
   </div>
 </nav>
 
@@ -335,6 +339,7 @@ if (!class_exists('ApdaBrandChrome')) {
     <button type="submit">Search</button>
   </form>
 
+  <?php if (!$account_page): ?>
   <div class="apda-dr-auth">
     <?php if ($logged_in): ?>
       <a class="apda-dr-auth-btn" href="<?php echo esc_url($logout_url); ?>" data-no-pjax>Log Out (<?php echo esc_html($user_label); ?>)</a>
@@ -342,6 +347,7 @@ if (!class_exists('ApdaBrandChrome')) {
       <a class="apda-dr-auth-btn" href="<?php echo esc_url($login_url); ?>" data-no-pjax>Sign In with APDA Account</a>
     <?php endif; ?>
   </div>
+  <?php endif; ?>
 </aside>
 <?php
         }
@@ -522,6 +528,12 @@ add_action('wp_head', function () {
 @font-face{font-family:"Be Vietnam Pro";font-style:normal;font-weight:600;font-display:block;src:url("<?php echo esc_url($font_base . '/bvp-600.woff2'); ?>") format("woff2")}
 @font-face{font-family:"Be Vietnam Pro";font-style:normal;font-weight:700;font-display:block;src:url("<?php echo esc_url($font_base . '/bvp-700.woff2'); ?>") format("woff2")}
 </style>
+<?php
+    apda_print_theme_init();
+}, 1);
+
+function apda_print_theme_init() {
+    ?>
 <script id="apda-theme-sync-head">
 (function(){
   try {
@@ -542,7 +554,7 @@ add_action('wp_head', function () {
 })();
 </script>
 <?php
-}, 1);
+}
 
 // 2. Canonical Unified Nav CSS (shared identically with Forum & Standings) + WordPress Dark Mode (priority 999).
 add_action('wp_head', function () {
@@ -893,71 +905,23 @@ add_filter('login_title', function ($title) {
     return str_replace('WordPress', 'APDA Account', (string) $title);
 });
 
+// Use the same menu and locally hosted fonts as the site. Leave WordPress's
+// embedded session-renewal dialog alone and tolerate a plugin rollback.
 add_action('login_enqueue_scripts', function () {
-    $font_base = content_url('apda-fonts');
-    ?>
-<link rel="preload" as="font" type="font/woff2" href="<?php echo esc_url($font_base . '/bvp-600.woff2'); ?>" crossorigin>
-<style id="apda-login-fonts-css">
-@font-face{font-family:"Be Vietnam Pro";font-style:normal;font-weight:400;font-display:block;src:url("<?php echo esc_url($font_base . '/bvp-400.woff2'); ?>") format("woff2")}
-@font-face{font-family:"Be Vietnam Pro";font-style:normal;font-weight:500;font-display:block;src:url("<?php echo esc_url($font_base . '/bvp-500.woff2'); ?>") format("woff2")}
-@font-face{font-family:"Be Vietnam Pro";font-style:normal;font-weight:600;font-display:block;src:url("<?php echo esc_url($font_base . '/bvp-600.woff2'); ?>") format("woff2")}
-@font-face{font-family:"Be Vietnam Pro";font-style:normal;font-weight:700;font-display:block;src:url("<?php echo esc_url($font_base . '/bvp-700.woff2'); ?>") format("woff2")}
-</style>
-<script id="apda-login-theme-init">
-(function(){
-  try {
-    var m = document.cookie.match(/(?:^|;\s*)apda_theme=(light|dark)(?:;|$)/);
-    var t = m ? m[1] : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    document.documentElement.setAttribute('data-apda-theme', t);
-  } catch (e) {}
-})();
-</script>
-<style id="apda-login-brand-css">
-:root{--apda-bg:#f4f7fb;--apda-card:#ffffff;--apda-ink:#16202a;--apda-muted:#596677;--apda-line:#d8e1ec;--apda-accent:#045fb0;--apda-accent-hover:#034c8c;--apda-input-bg:#ffffff}
-html[data-apda-theme="dark"]{--apda-bg:#10151d;--apda-card:#19212c;--apda-ink:#e5ebf4;--apda-muted:#aebccc;--apda-line:#3c4a5b;--apda-accent:#045fb0;--apda-accent-hover:#0b6ec7;--apda-input-bg:#10151d}
-body.login{background:var(--apda-bg);color:var(--apda-ink);font-family:"Be Vietnam Pro",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:24px 16px;box-sizing:border-box}
-body.login #login{width:100%;max-width:400px;margin:0 auto;padding:0 !important}
-body.login h1{margin:0 0 18px}
-body.login h1 a{background-image:url("<?php echo esc_url(ApdaBrandChrome::LOGO_LG); ?>") !important;background-size:56px 56px !important;background-position:center top !important;background-repeat:no-repeat !important;width:auto !important;height:auto !important;padding-top:68px !important;text-indent:0 !important;font-size:22px !important;font-weight:700 !important;line-height:1.25 !important;color:var(--apda-ink) !important;text-align:center !important;margin:0 auto 4px !important;letter-spacing:-.015em;display:block;text-decoration:none}
-body.login form{background:var(--apda-card) !important;border:1px solid var(--apda-line) !important;border-radius:12px !important;box-shadow:0 8px 28px rgba(9,34,59,.08) !important;padding:24px !important;margin-top:0 !important}
-html[data-apda-theme="dark"] body.login form{box-shadow:0 12px 32px rgba(0,0,0,.4) !important}
-body.login label{color:var(--apda-ink);font-size:13px;font-weight:600;margin-bottom:6px;display:inline-block}
-body.login input[type="text"],
-body.login input[type="password"],
-body.login input[type="email"]{background:var(--apda-input-bg) !important;color:var(--apda-ink) !important;border:1px solid var(--apda-line) !important;border-radius:8px !important;padding:9px 12px !important;font-size:15px !important;box-shadow:none !important;transition:border-color .14s ease,box-shadow .14s ease}
-body.login input[type="text"]:focus,
-body.login input[type="password"]:focus,
-body.login input[type="email"]:focus{border-color:var(--apda-accent) !important;box-shadow:0 0 0 3px rgba(4,95,176,.22) !important;outline:none}
-body.login .wp-pwd .button.wp-hide-pw{color:var(--apda-muted);top:2px;right:2px}
-body.login .c4wp_captcha_field{margin:12px 0 14px !important;display:flex;justify-content:center}
-body.login .forgetmenot{margin:6px 0 14px !important;float:none !important}
-body.login .forgetmenot label{font-weight:500;color:var(--apda-muted)}
-body.login p.submit{margin:0 !important;float:none !important}
-body.login .button-primary{width:100% !important;float:none !important;background:var(--apda-accent) !important;border:1px solid var(--apda-accent) !important;border-radius:8px !important;padding:10px 16px !important;height:auto !important;line-height:1.3 !important;font-size:15px !important;font-weight:600 !important;color:#fff !important;text-shadow:none !important;box-shadow:none !important;transition:background-color .14s ease,opacity .14s ease}
-body.login .button-primary:hover,
-body.login .button-primary:focus{background:var(--apda-accent-hover) !important;border-color:var(--apda-accent-hover) !important}
-body.login .button-primary.disabled,
-body.login .button-primary[disabled]{opacity:.55 !important;cursor:not-allowed}
-body.login #nav,
-body.login #backtoblog{text-align:center !important;padding:0 !important;margin:14px 0 0 !important;font-size:13px}
-body.login #nav a,
-body.login #backtoblog a{color:var(--apda-muted) !important;text-decoration:none}
-body.login #nav a:hover,
-body.login #backtoblog a:hover{color:var(--apda-accent) !important;text-decoration:underline}
-html[data-apda-theme="dark"] body.login #nav a:hover,
-html[data-apda-theme="dark"] body.login #backtoblog a:hover{color:#8bc4ff !important}
-body.login .message,
-body.login .notice,
-body.login #login_error{background:var(--apda-card) !important;color:var(--apda-ink) !important;border-radius:8px !important;border:1px solid var(--apda-line) !important;border-left-width:4px !important;box-shadow:none !important;margin-bottom:14px !important}
-body.login #login_error{border-left-color:#d63638 !important}
-body.login .message{border-left-color:var(--apda-accent) !important}
-body.login .language-switcher{display:none !important}
-@media (max-width:420px){
-  body.login form{padding:20px 16px !important}
-  body.login .c4wp_captcha_field{transform:scale(.92);transform-origin:center}
-}
-</style>
-<?php
+    global $interim_login;
+    $skin = 'asgaros-forum/skin/apda-web/';
+    $file = WP_PLUGIN_DIR . '/' . $skin . 'login.css';
+    if ($interim_login || !is_readable($file)) {
+        return;
+    }
+    apda_print_theme_init();
+    $nav = content_url('apda-nav/apda-nav');
+    $version = ApdaBrandChrome::NAV_ASSET_VERSION;
+    wp_enqueue_style('apda-unified-nav', $nav . '.css', array('login'), $version);
+    wp_enqueue_script('apda-unified-nav', $nav . '.js', array(), $version, true);
+    wp_enqueue_style('apda-web', plugins_url($skin . 'apda-web.css'), array('apda-unified-nav'), filemtime(dirname($file) . '/apda-web.css'));
+    wp_enqueue_style('apda-account', plugins_url($skin . 'login.css'), array('apda-web'), filemtime($file));
+    add_action('login_header', array('ApdaBrandChrome', 'render_unified_header'));
 });
 
 add_action('login_footer', function () {
