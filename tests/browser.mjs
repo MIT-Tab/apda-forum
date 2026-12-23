@@ -125,6 +125,26 @@ try {
     await expect(page.locator('#af-wrapper a.forum-title').first()).toBeVisible();
     expect(await page.evaluate(() => window.__pjaxSentinel)).toBe('alive');
 
+    // The branded overview must decorate both freshly fetched and cached PJAX returns.
+    await page.clock.setFixedTime(new Date('2027-01-01T12:00:00-05:00'));
+    await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<nav class="apda-unified-nav"></nav>'));
+    await page.addScriptTag({url: base + '/wp-content/plugins/asgaros-forum/js/apda-christmas-2026.js'});
+    const art = page.locator('[data-season-piece]');
+    await expect(art).toHaveCount(10);
+    for (const via of ['link', 'back']) {
+        await page.locator('#af-wrapper a.forum-title').first().click();
+        await expect(page.locator('#af-wrapper .topic-name > a').first()).toBeVisible();
+        await expect(art).toHaveCount(0);
+        if (via === 'link') {
+            await page.locator('#af-wrapper #forum-navigation a.home-link').first().click();
+        } else {
+            await page.goBack();
+        }
+        await expect(page.locator('#af-wrapper a.forum-title').first()).toBeVisible();
+        await expect(art).toHaveCount(10);
+        expect(await page.evaluate(() => window.__pjaxSentinel)).toBe('alive');
+    }
+
     expect(errors).toEqual([]);
     console.log('Browser checks passed: multi-emoji toggle, keyboard, request failure, guests, desktop/mobile, PJAX swap + popstate');
 } finally { await browser.close(); }

@@ -521,6 +521,13 @@ window.FontAwesomeConfig = {
             if (!newWrapper && typeof data.html === 'string') {
                 var parsedDoc = new window.DOMParser().parseFromString(data.html, 'text/html');
                 newWrapper = parsedDoc.getElementById('af-wrapper');
+                // History snapshots include the previous day's client-rendered artwork.
+                // Let the current page render it once, even across midnight.
+                if (newWrapper) {
+                    newWrapper.querySelectorAll('[data-season-piece]').forEach(function (piece) {
+                        piece.remove();
+                    });
+                }
             }
             var liveWrapper = getWrapper();
             if (!newWrapper || !liveWrapper) {
@@ -547,6 +554,7 @@ window.FontAwesomeConfig = {
             }
 
             activateSpeculativeVisit(newWrapper);
+            document.dispatchEvent(new CustomEvent('apda:site-pjax-swapped', { detail: { url: window.location.href } }));
 
             if (typeof restoreScrollY === 'number') {
                 window.scrollTo(0, restoreScrollY);
