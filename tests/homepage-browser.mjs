@@ -87,6 +87,25 @@ export async function testHomepage(playground) {
             await expect(rows.first()).toHaveCSS('display', 'table-row');
             await expect(rows.nth(1).locator('.format')).toBeVisible({visible: width > 980});
         }
+        // The league changes dates at midnight Eastern, even in an open tab.
+        await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<nav class="apda-unified-nav"></nav>'));
+        const start = Date.parse('2026-12-23T00:00:00-05:00');
+        const designs = ['bells', 'sleigh', 'wreath', 'boxing', 'henMedal', 'harmony', 'ringTree', 'pond', 'clock', 'year'];
+        const pieces = page.locator('[data-season-piece]');
+        await page.clock.install({time: new Date(start - 60000)});
+        await page.clock.pauseAt(new Date(start - 1));
+        await page.addScriptTag({url: url + 'js/apda-christmas-2026.js'});
+        await expect(pieces).toHaveCount(0);
+        for (const [day, design] of designs.entries()) {
+            await page.clock.fastForward(day === 0 ? 1 : 86400000);
+            await expect(pieces).toHaveCount(day + 1);
+            const added = page.locator(`[data-addition="${day}"]`);
+            await expect(added).toHaveAttribute('data-design', design);
+            await expect(added).toHaveAttribute('aria-hidden', 'true');
+            await expect(added).toHaveCSS('pointer-events', 'none');
+        }
+        await page.clock.fastForward(86400000);
+        await expect(pieces).toHaveCount(0);
         expect(errors).toEqual([]);
         console.log('Homepage schedule, filters, results, and speech details verified');
     } finally {

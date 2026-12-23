@@ -46,6 +46,18 @@ function print_league_styles(): void {
 }
 add_action('wp_head', __NAMESPACE__ . '\\print_league_styles', 1000);
 
+// The header follows league time. Leave the standard templates untouched.
+function enqueue_christmas_header(): void {
+    global $asgarosforum;
+    if (!class_exists('ApdaBrandChrome') || is_preview() || is_customize_preview()
+        || time() >= strtotime('2027-01-02T00:00:00-05:00')
+        || (!wp_style_is('apda-home') && !$asgarosforum->executePlugin)) {
+        return;
+    }
+    wp_enqueue_script('apda-christmas-2026', $asgarosforum->plugin_url . 'js/apda-christmas-2026.js', [], $asgarosforum->version, true);
+}
+add_action('wp_enqueue_scripts', __NAMESPACE__ . '\\enqueue_christmas_header', 20);
+
 function enqueue_home_assets(): void {
     global $asgarosforum;
     $base = $asgarosforum->plugin_url;
