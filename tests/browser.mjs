@@ -73,7 +73,7 @@ try {
     await choose('eyes');
     await area.locator('.reaction-pill[data-reaction="eyes"]').click();
     await expect(area).not.toHaveAttribute('aria-busy', 'true');
-    const screenshotDir = process.env.FORUM_SCREENSHOT_DIR || 'docs/img/emoji-reactions';
+    const screenshotDir = process.env.FORUM_SCREENSHOT_DIR || '.pr-screenshots/emoji-reactions';
     await mkdir(screenshotDir, { recursive: true });
     await area.locator('summary').click();
     const desktopPicker = await area.locator('.reaction-picker-options').boundingBox();

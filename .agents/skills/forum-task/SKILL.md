@@ -28,17 +28,30 @@ site on 127.0.0.1:9400, mounts this checkout as asgaros-forum, activates the plu
 and seeds a sample discussion. Login admin / password (local only).
 Override the port with FORUM_PORT. Ctrl-C stops it. Each boot has private state;
 no .env, production DB, or real APDA posts are loaded. First run needs network.
-Capture desktop and mobile with `"$S/shot" URL docs/img/<slug>/desktop.png`
-and `"$S/shot" --mobile URL docs/img/<slug>/mobile.png`; view each image once.
+Capture desktop and mobile with `"$S/shot" URL .pr-screenshots/desktop.png`
+and `"$S/shot" --mobile URL .pr-screenshots/mobile.png`. Review both images.
 Skip screenshots for changes with no visible UI. Do not introduce public test endpoints.
 
 ## PR
 
-Commit implementation changes. For images run `"$S/pr-images" docs/img/<slug>/*.png`;
-it commits only images, pushes, and prints commit-pinned Markdown links.
-Otherwise `git push -u origin HEAD`. Write the exact PR body to a file and run
-`gh pr create -R MIT-Tab/apda-forum --base master --head "$(git branch --show-current)" --title "..." --body-file <file>`.
-Describe behavior, validation, and material limitations. Include screenshots for UI.
+Commit the implementation and push with `git push -u origin HEAD`. Describe the
+change, validation and limitations in a body file and set `body` to its path.
+For visible changes, include the tested commit SHA and attach reviewed fixture
+screenshots directly. Omit the attachment flags for non-UI work.
+Keep review images out of Git. Reserve `docs/img/` for published documentation.
+
+```bash
+gh pr create -R MIT-Tab/apda-forum --base master --head "$(git branch --show-current)" \
+  --title "..." --body-file "$body" \
+  --attach .pr-screenshots/desktop.png --attach .pr-screenshots/mobile.png
+```
+
+For an existing PR, use `gh pr edit NUMBER -R MIT-Tab/apda-forum --attach FILE` for
+missing images. Verify the saved PR body, including after an upload error, as
+a partial upload can still create the PR. Retry only missing files. For a large
+review, put representative views in the body and use `gh pr comment --attach`
+for other requested images (50 files per command). If the CLI lacks `--attach`,
+use the GitHub web uploader or report the missing evidence.
 
 ## CI: detach once and end the turn
 
