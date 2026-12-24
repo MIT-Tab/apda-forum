@@ -56,3 +56,7 @@ node_modules/
 __pycache__/
 playwright-report/
 test-results/
+
+# Local PR evidence
+/.pr-screenshots/
+/docs/pr-images/
