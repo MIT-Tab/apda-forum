@@ -11,6 +11,8 @@ try {
     await page.goto(topic, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.reaction-picker')).toHaveCount(0);
     await page.goto(`${base}/wp-login.php`, { waitUntil: 'domcontentloaded' });
+    // WordPress schedules autofocus after load and can interrupt a password fill.
+    await page.locator('#user_login:focus, #user_pass:focus').waitFor();
     await page.locator('#user_login').fill('admin');
     await page.locator('#user_pass').fill('password');
     await page.locator('#wp-submit').click();

@@ -6,6 +6,8 @@ try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
     await page.route('**/*', route => route.request().url().startsWith(base) ? route.continue() : route.abort());
     await page.goto(`${base}/wp-login.php`);
+    // WordPress schedules autofocus after load and can interrupt a password fill.
+    await page.locator('#user_login:focus, #user_pass:focus').waitFor();
     await page.locator('#user_login').fill('admin');
     await page.locator('#user_pass').fill('password');
     await page.locator('#wp-submit').click();

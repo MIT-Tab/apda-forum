@@ -53,6 +53,8 @@ export async function testLogin(playground) {
         await page.addStyleTag(captchaStyles);
         await expect(page.locator('#login')).toHaveCSS('width', '410px');
         await expect(nav).toHaveCSS('background-color', 'rgb(16, 49, 93)');
+        // WordPress schedules autofocus after load and can interrupt a password fill.
+        await page.locator('#user_login:focus, #user_pass:focus').waitFor();
         await page.fill('#user_login', 'admin');
         await page.fill('#user_pass', 'password');
         await page.click('#wp-submit');
