@@ -92,7 +92,7 @@
   <div class="af-row{% if r.topic_id in read_topics %} is-read{% endif %}">
     <div>
       {% if data.filters.search_in == "posts" %}
-      <a class="forum-title" href="/forum/topic/{{ r.topic_slug }}/#postid-{{ r.post_id }}">{{ r.topic_name }}</a>
+      <a class="forum-title" href="/forum/topic/{{ r.topic_slug }}/{% if r.post_page > 1 %}?part={{ r.post_page }}{% endif %}#postid-{{ r.post_id }}">{{ r.topic_name }}</a>
       {% else %}
       <a class="forum-title" href="/forum/topic/{{ r.topic_slug }}/">{{ r.topic_name }}</a>
       {% endif %}
