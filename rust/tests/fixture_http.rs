@@ -493,6 +493,108 @@ async fn category_isolation_across_overview_topic_activity_search_and_sso_revoke
 }
 
 #[tokio::test]
+async fn search_orders_imported_threads_and_replies_by_date_before_pagination() {
+    let (state, _tmp) = setup_fixture().await;
+    let pool = &state.db.pool;
+    raw_query("UPDATE wp_options SET option_value = ? WHERE option_name = 'asgarosforum_options'")
+        .bind(r#"a:2:{s:15:"topics_per_page";i:2;s:14:"posts_per_page";i:2;}"#)
+        .execute(pool)
+        .await
+        .unwrap();
+
+    // The archive was imported after newer discussions, so the oldest rows have
+    // the largest IDs. Equal timestamps must still sort consistently across pages.
+    raw_query(
+        "INSERT INTO wp_forum_topics (id, parent_id, author_id, name, slug) VALUES
+         (11, 3, 1, 'Invitational West', 'west'),
+         (12, 3, 1, 'Invitational East', 'east'),
+         (13, 3, 1, 'Invitational North', 'north'),
+         (900, 3, 1, 'Invitational Archive', 'archive'),
+         (901, 8, 1, 'Invitational Board', 'board')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    raw_query(
+        "INSERT INTO wp_forum_posts (id, parent_id, forum_id, author_id, text, date) VALUES
+         (110, 11, 3, 1, 'Registration west', '2026-11-07 12:00:00'),
+         (120, 12, 3, 1, 'Registration east', '2026-11-07 12:00:00'),
+         (130, 13, 3, 1, 'Registration north', '2026-11-09 10:00:00'),
+         (140, 11, 3, 2, 'Unrelated reply', '2026-11-10 09:00:00'),
+         (150, 11, 3, 2, 'Registration extended', '2026-11-11 18:00:00'),
+         (9000, 900, 3, 1, 'Registration archive', '2010-05-01 10:00:00'),
+         (9001, 901, 8, 1, 'Registration board', '2026-12-01 09:00:00')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+
+    let router = app(state);
+    let reader = sso_cookie_for(2, "search-reader");
+    let get = |url: &str| {
+        send(
+            &router,
+            Request::get(url)
+                .header(header::COOKIE, &reader)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let links = |body: &str| {
+        scraper::Html::parse_document(body)
+            .select(&scraper::Selector::parse(".af-row a.forum-title").unwrap())
+            .map(|a| a.attr("href").unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    let threads = "/forum/search/?keywords=Invitational";
+    let (status, _, first) = get(threads).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(first.contains("Threads (4)"));
+    assert_eq!(links(&first), ["/forum/topic/north/", "/forum/topic/east/"]);
+    assert_eq!(
+        links(&get(&format!("{threads}&part=2")).await.2),
+        ["/forum/topic/west/", "/forum/topic/archive/"]
+    );
+    assert_eq!(
+        links(&get(&format!("{threads}&search_sort=oldest")).await.2),
+        ["/forum/topic/archive/", "/forum/topic/west/"]
+    );
+
+    let posts = "/forum/search/?keywords=Registration&search_in=posts";
+    let (status, _, first) = get(posts).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(first.contains("Posts (5)"));
+    let newest = links(&first);
+    assert_eq!(
+        newest,
+        [
+            "/forum/topic/west/?part=2#postid-150",
+            "/forum/topic/north/#postid-130"
+        ]
+    );
+    assert_eq!(
+        links(&get(&format!("{posts}&part=2")).await.2),
+        [
+            "/forum/topic/east/#postid-120",
+            "/forum/topic/west/#postid-110"
+        ]
+    );
+    assert_eq!(
+        links(&get(&format!("{posts}&search_sort=oldest")).await.2),
+        [
+            "/forum/topic/archive/#postid-9000",
+            "/forum/topic/west/#postid-110"
+        ]
+    );
+    // The linked page must include the reply even when an intervening post did not match.
+    let (url, anchor) = newest[0].split_once('#').unwrap();
+    let (status, _, topic) = get(url).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(topic.contains(&format!(r#"id="{anchor}""#)));
+}
+
+#[tokio::test]
 async fn full_write_reactions_poll_upload_and_moderation_lifecycle() {
     let (state, tmp) = setup_fixture().await;
     let router = app(state.clone());
