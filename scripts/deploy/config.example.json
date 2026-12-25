@@ -4,6 +4,7 @@
   "prefix": "wp_",
   "host": "apda.online",
   "url": "https://apda.online/forum/",
+  "health_url": "https://apda.online/",
   "approved_schema": 66,
   "enabled": false
 }

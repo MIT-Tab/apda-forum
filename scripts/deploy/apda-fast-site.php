@@ -28,6 +28,7 @@ if (!function_exists('apda_fast_site_decode_payload')) {
     }
 }
 
+// The maintenance marker path is MAINTENANCE_MARKER in scripts/deploy/server.py; tests/deploy keep them equal.
 if (!function_exists('apda_fast_site_try_serve')) {
     function apda_fast_site_try_serve($server, $cookies, $redis = null, $maintenance_file = '/var/lib/apda-forum-deploy/maintenance') {
         $t0 = microtime(true);

@@ -29,7 +29,7 @@ if [[ ! -d "$target" ]]; then
             exit 1
         fi
         case "$member" in
-            apda-forum|revision) ;;
+            apda-forum|revision|forum-rust.service) ;;
             *) echo 'Unexpected path in Forum release' >&2; exit 1 ;;
         esac
     done < "$incoming/names"
@@ -41,6 +41,12 @@ if [[ ! -d "$target" ]]; then
     payload="$incoming/payload"
     test "$(cat "$payload/revision")" = "$revision"
     test -x "$payload/apda-forum"
+    # Optional: the release's own systemd unit (deploy/forum-rust.service), which
+    # activate-rust-release.sh installs instead of reading a mutable checkout.
+    if [[ -e $payload/forum-rust.service ]]; then
+        test -f "$payload/forum-rust.service"
+        grep -qx 'ExecStart=/var/lib/forum-rust/current/apda-forum serve' "$payload/forum-rust.service"
+    fi
     FORUM_RUST_RELEASE_ROOT="$payload" "$payload/apda-forum" verify-release
     chgrp -R www-data "$payload"
     chmod -R g+rX,o-rwx "$payload"

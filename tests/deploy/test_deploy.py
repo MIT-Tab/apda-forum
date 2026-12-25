@@ -376,3 +376,224 @@ class FastBootAssetTests(unittest.TestCase):
         self.assertIn('NoNewPrivileges=yes', unit)
         self.assertIn('ProtectSystem=strict', unit)
         self.assertIn('127.0.0.1:9093', unit)
+
+
+class RustMaintenanceWindowTests(unittest.TestCase):
+    """DP-01: Rust answers /forum behind Apache and never sees the PHP maintenance guard."""
+
+    def run_deploy(self, failure=None, recovery_failure=False):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, folder)
+        with patch.object(server.subprocess, 'run', return_value=SimpleNamespace(returncode=0)):
+            deploy, candidate = RollbackTests().fixture(folder, failure=failure)
+            if recovery_failure:
+                deploy.wp.side_effect = RuntimeError('simulated recovery failure')
+            events = []
+            deploy.service.side_effect = lambda operation, name: events.append((operation, name, deploy.maintenance.exists()))
+            if failure:
+                with self.assertRaises(RuntimeError):
+                    deploy.deploy(candidate, 65)
+            else:
+                deploy.deploy(candidate, 65)
+        return deploy, events
+
+    def test_rust_is_stopped_before_the_snapshot_and_started_after_maintenance(self):
+        deploy, events = self.run_deploy()
+        names = [(operation, name) for operation, name, _ in events]
+        self.assertLess(names.index(('stop', server.RUST_SERVICE)), names.index(('stop', 'apache2')))
+        start = events[names.index(('start', server.RUST_SERVICE))]
+        self.assertFalse(start[2], 'Rust must restart only after the maintenance marker is gone')
+        self.assertLess(names.index(('start', 'apache2')), names.index(('start', server.RUST_SERVICE)))
+        self.assertEqual(names.count(('start', server.RUST_SERVICE)), 1)
+        self.assertFalse((deploy.release / 'recovered.json').exists())
+
+    def test_rust_restarts_after_a_recovered_failure(self):
+        deploy, events = self.run_deploy(failure='migration')
+        start = [event for event in events if event[:2] == ('start', server.RUST_SERVICE)]
+        self.assertEqual(len(start), 1)
+        self.assertFalse(start[0][2])
+        self.assertTrue((deploy.release / 'recovered.json').exists())
+
+    def test_rust_stays_down_when_recovery_fails(self):
+        deploy, events = self.run_deploy(failure='migration', recovery_failure=True)
+        self.assertNotIn('start', [operation for operation, name, _ in events if name == server.RUST_SERVICE])
+        self.assertTrue(deploy.maintenance.exists())
+        self.assertFalse((deploy.release / 'recovered.json').exists())
+
+
+class HealthCheckTests(unittest.TestCase):
+    """DP-02: the post-swap check must reach the PHP plugin, not the Rust /forum."""
+
+    def check(self, body, config=None):
+        deploy = server.Deployment.__new__(server.Deployment)
+        deploy.config = config or {'host': 'apda.online', 'url': 'https://apda.online/forum/'}
+        seen = []
+        def fake_run(args, stdout=None, timeout=None):
+            seen.append(args)
+            stdout.write(body)
+        deploy.run = fake_run
+        deploy.health()
+        return seen[0]
+
+    def test_checks_the_wordpress_home_page_without_following_redirects(self):
+        home = b'<link rel="stylesheet" href="https://apda.online/wp-content/plugins/asgaros-forum/skin/apda-home.css">'
+        command = self.check(home)
+        self.assertEqual(command[-1], 'https://apda.online/')
+        self.assertNotIn('--location', command)
+        self.assertIn('--fail', command)
+        self.assertIn('apda.online:443:127.0.0.1', command)
+
+    def test_rust_pages_and_login_forms_do_not_pass(self):
+        rust_page = (b'<link rel="stylesheet" href="/forum/assets/forum.css?v=9">'
+                     b'<link href="/wp-content/plugins/asgaros-forum/skin/apda-web/apda-web.css"><main id="af-wrapper">')
+        for body in (rust_page, b'<form><input id="wp-submit"></form>', b''):
+            with self.subTest(body=body[:30]), self.assertRaises(RuntimeError):
+                self.check(body)
+
+    def test_health_url_cannot_point_at_the_rust_forum(self):
+        with self.assertRaises(RuntimeError):
+            self.check(b'/wp-content/plugins/asgaros-forum/', {'host': 'apda.online', 'health_url': 'https://apda.online/forum/'})
+
+
+class RetentionTests(unittest.TestCase):
+    """DP-04: retention rule in docs/Automatic-Deployment.md."""
+
+    def make(self, root, name, *files):
+        folder = root / 'backups' / name
+        folder.mkdir(parents=True)
+        for file in files:
+            (folder / file).mkdir() if file == 'previous-plugin' else (folder / file).write_text('x')
+        return folder
+
+    def test_prunes_by_kind_and_keeps_recovery_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            committed = [self.make(root, f'2026010{i}T000000Z-c{i}', 'database.sql', 'committed.json') for i in range(1, 7)]
+            recovered = [self.make(root, f'2026020{i}T000000Z-r{i}', 'database.sql', 'previous-plugin', 'recovered.json') for i in range(1, 4)]
+            rehearsals = [self.make(root, f'2026030{i}T000000Z-h{i}', 'private.log', 'staging-source.sql') for i in range(1, 8)]
+            failed_recovery = self.make(root, '20260401T000000Z-f1', 'database.sql', 'previous-plugin', 'rollback-state.json')
+            current = self.make(root, '20260501T000000Z-now', 'private.log', 'staging-source.sql')
+            deploy = server.Deployment.__new__(server.Deployment)
+            deploy.state, deploy.release = root, current
+            deploy.prune_backups()
+            remaining = {path.name for path in (root / 'backups').iterdir()}
+            self.assertEqual({c.name for c in committed if c.name in remaining}, {committed[0].name, *[c.name for c in committed[-3:]]})
+            self.assertEqual({r.name for r in recovered if r.name in remaining}, {recovered[-1].name})
+            kept_rehearsals = [h for h in rehearsals if h.name in remaining]
+            self.assertEqual(kept_rehearsals, rehearsals[-5:])
+            for kept in kept_rehearsals:
+                self.assertFalse((kept / 'staging-source.sql').exists(), 'no production dump stays in rehearsal logs')
+                self.assertTrue((kept / 'private.log').exists())
+            self.assertIn(failed_recovery.name, remaining, 'failed recovery data is never pruned')
+            self.assertTrue((current / 'staging-source.sql').exists(), 'the running deployment is left alone')
+
+    def test_rehearsal_drops_its_dump_and_staging_database(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as folder:
+            deploy = server.Deployment.__new__(server.Deployment)
+            deploy.release = Path(folder)
+            deploy.site = Path(folder) / 'site'
+            deploy.stage_wp = Path(folder) / 'stage/wordpress'
+            deploy.socket = Path(folder) / 'stage/mysql.sock'
+            deploy.config = {'prefix': 'wp_'}
+            state = PreservationTests().state()
+            state['version'] = '3.0.0'
+            deploy.snapshot = Mock(return_value=state)
+            deploy.dump = lambda path: path.write_text('private database backup')
+            deploy.stage_start = Mock(side_effect=RuntimeError('simulated staging failure'))
+            deploy.stage_stop = Mock()
+            deploy.run = Mock()
+            candidate = Path(folder) / 'candidate'
+            candidate.mkdir()
+            (candidate / 'asgaros-forum.php').write_text('Version: 3.0.0')
+            with self.assertRaises(RuntimeError):
+                deploy.rehearse(candidate, 65)
+            self.assertFalse((Path(folder) / 'staging-source.sql').exists())
+
+
+class MaintenancePathTests(unittest.TestCase):
+    """DP-05: one maintenance marker path for the deployer and the PHP guards."""
+
+    def test_config_cannot_move_the_state_directory(self):
+        self.assertEqual(server.validate_config({'state': str(server.STATE_DIR)}), server.STATE_DIR)
+        self.assertEqual(server.validate_config({}), server.STATE_DIR)
+        with self.assertRaises(RuntimeError):
+            server.validate_config({'state': '/srv/elsewhere'})
+        example = json.loads((ROOT / 'scripts/deploy/config.example.json').read_text())
+        self.assertEqual(server.validate_config(example), server.STATE_DIR)
+
+    def test_php_guards_read_the_deployer_paths(self):
+        import re
+        for name in ('production-guard.php', 'apda-fast-site.php', 'apda-fast-partial.php'):
+            source = (ROOT / 'scripts/deploy' / name).read_text()
+            with self.subTest(name=name):
+                self.assertIn("'"+str(server.MAINTENANCE_MARKER)+"'", source)
+                for path in re.findall(r"/var/lib/[\w./-]+", source):
+                    self.assertTrue(path == str(server.STATE_DIR) or path.startswith(str(server.STATE_DIR)+'/'), path)
+        guard = (ROOT / 'scripts/deploy/production-guard.php').read_text()
+        self.assertIn("'"+str(server.ASSET_VERSION_FILE)+"'", guard)
+        install = (ROOT / 'scripts/deploy/install-server').read_text()
+        self.assertIn(str(server.STATE_DIR), install)
+
+
+class RustActivationTests(unittest.TestCase):
+    """DP-03: activate-rust-release.sh waits for /forum/healthz and installs the release's unit."""
+    REVISION = 'a' * 40
+
+    def sandbox(self, healthy, release_unit=True):
+        import os
+        import subprocess
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__('shutil').rmtree, folder)
+        release = folder / 'forum-rust/releases' / self.REVISION
+        for path in ('bin', 'etc/systemd/system', 'forum-rust/prepared', 'forum-rust/releases/previous'):
+            (folder / path).mkdir(parents=True)
+        release.mkdir(parents=True)
+        (folder / 'forum-rust/prepared/revision').write_text(self.REVISION)
+        (release / 'revision').write_text(self.REVISION)
+        if release_unit:
+            (release / 'forum-rust.service').write_text('new unit\n')
+        (folder / 'etc/systemd/system/forum-rust.service').write_text('old unit\n')
+        (folder / 'forum-rust/current').symlink_to('releases/previous')
+        stubs = {
+            'systemctl': '#!/bin/bash\nprintf "%s\\n" "$*" >> events\nif [[ $1 = is-active ]]; then exit 0; fi\n',
+            # The new release crash-loops (healthz never answers); the previous one is fine.
+            'curl': '#!/bin/bash\nprintf "curl %s\\n" "$(readlink forum-rust/current)" >> events\n'
+                    'if [[ $FIXTURE_HEALTHY = 1 || $(readlink forum-rust/current) = releases/previous ]]; then printf \'{"status":"ok"}\'; else exit 7; fi\n',
+            'sleep': '#!/bin/bash\nexit 0\n',
+        }
+        for name, text in stubs.items():
+            (folder / 'bin' / name).write_text(text)
+            (folder / 'bin' / name).chmod(0o700)
+        script = (ROOT / 'deploy/activate-rust-release.sh').read_text()
+        script = script.replace('/var/lib/forum-rust', './forum-rust').replace('/etc/systemd/system/', './etc/systemd/system/')
+        (folder / 'activate.sh').write_text(script)
+        env = dict(os.environ, PATH=str(folder / 'bin')+':/usr/bin:/bin', FIXTURE_HEALTHY='1' if healthy else '0', FORUM_RUST_HEALTH_ATTEMPTS='3')
+        result = subprocess.run(['bash', 'activate.sh', self.REVISION], cwd=folder, env=env, capture_output=True, text=True)
+        return folder, result
+
+    def test_healthy_release_is_activated_with_its_own_unit(self):
+        folder, result = self.sandbox(healthy=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(str((folder / 'forum-rust/current').readlink()), 'releases/'+self.REVISION)
+        self.assertEqual((folder / 'etc/systemd/system/forum-rust.service').read_text(), 'new unit\n')
+        self.assertIn('daemon-reload', (folder / 'events').read_text())
+        self.assertEqual(list((folder / 'forum-rust').glob('.unit.*')), [])
+
+    def test_release_that_never_becomes_healthy_is_rolled_back(self):
+        folder, result = self.sandbox(healthy=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(str((folder / 'forum-rust/current').readlink()), 'releases/previous')
+        self.assertEqual((folder / 'etc/systemd/system/forum-rust.service').read_text(), 'old unit\n')
+        events = (folder / 'events').read_text()
+        self.assertEqual(events.count('curl releases/'+self.REVISION), 3, 'every health attempt is used before rolling back')
+        self.assertIn('curl releases/previous', events)
+        self.assertEqual(list((folder / 'forum-rust').glob('.unit.*')), [])
+
+    def test_unit_is_never_read_from_a_checkout(self):
+        folder, result = self.sandbox(healthy=True, release_unit=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((folder / 'etc/systemd/system/forum-rust.service').read_text(), 'old unit\n')
+        self.assertNotIn('/opt/apda-forum-rust', (ROOT / 'deploy/activate-rust-release.sh').read_text())
