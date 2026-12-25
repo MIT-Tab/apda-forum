@@ -1235,6 +1235,17 @@ async fn rust_writes_call_the_signed_wordpress_notification_route() {
         "the failed first delivery must be retried"
     );
 
+    // The same author posts again next; age the reply past the 30 s flood limit.
+    let earlier = (chrono::Utc::now() - chrono::Duration::minutes(10))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    raw_query("UPDATE wp_forum_posts SET date = ? WHERE id = ?")
+        .bind(&earlier)
+        .bind(reply_id)
+        .execute(&state.db.pool)
+        .await
+        .unwrap();
+
     // 2. A new topic notifies about the topic (not its first post).
     let (st, hdrs, _) = send(
         &router,
