@@ -4,6 +4,7 @@ pub mod db;
 pub mod environment;
 pub mod forum_reads;
 pub mod forum_writes;
+pub mod notify;
 pub mod options;
 pub mod permissions;
 pub mod php_serialize;
@@ -26,6 +27,7 @@ use crate::{
     db::Db,
     environment::RuntimeConfig,
     forum_reads::{ForumViewData, MembersData, OverviewData},
+    notify::WpNotifier,
     options::SiteSnapshot,
     results_profile::ResultsProfileClient,
 };
@@ -47,6 +49,7 @@ pub struct AppState {
     pub wp_root: Option<PathBuf>,
     pub auth: Arc<AuthService>,
     pub results_profiles: Arc<ResultsProfileClient>,
+    pub notifier: Arc<WpNotifier>,
     pub snapshot_cache: Cache<&'static str, SiteSnapshot>,
     pub overview_cache: Cache<String, OverviewData>,
     pub forum_cache: Cache<String, Option<ForumViewData>>,
@@ -70,6 +73,10 @@ impl AppState {
             results_profiles: Arc::new(ResultsProfileClient::new(
                 cfg.results_profile_token.clone(),
                 cfg.results_profile_endpoint.clone(),
+            )),
+            notifier: Arc::new(WpNotifier::new(
+                cfg.notify_endpoint.clone(),
+                cfg.sso_secret.clone(),
             )),
             snapshot_cache: Cache::builder()
                 .max_capacity(4)
@@ -107,6 +114,7 @@ impl AppState {
                 None,
                 "https://results.apda.online/api/private/forum-profiles/".to_owned(),
             )),
+            notifier: Arc::new(WpNotifier::new(None, None)),
             snapshot_cache: Cache::builder()
                 .max_capacity(4)
                 .time_to_live(Duration::from_secs(60))

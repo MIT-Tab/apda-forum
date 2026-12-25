@@ -21,6 +21,7 @@ use crate::{
     content,
     forum_reads::{self, SearchFilters},
     forum_writes::{self, UploadedFile, WriteError},
+    notify::NotifyEvent,
     options::SiteSnapshot,
     permissions, reactions,
 };
@@ -1648,6 +1649,7 @@ async fn add_topic_submit(
     {
         Ok(created) => {
             state.invalidate_read_caches().await;
+            state.notifier.spawn(NotifyEvent::Topic, created.topic_id);
             Redirect::to(&format!("/forum/topic/{}/", created.topic_slug)).into_response()
         }
         Err(WriteError::RateLimited(secs)) => html_response(
@@ -1713,6 +1715,7 @@ async fn add_post_submit(
     {
         Ok(post_id) => {
             state.invalidate_read_caches().await;
+            state.notifier.spawn(NotifyEvent::Post, post_id);
             let new_pages = ((topic.total_posts + 1 + snapshot.options.posts_per_page - 1)
                 / snapshot.options.posts_per_page.max(1))
             .max(1);
@@ -2017,7 +2020,12 @@ async fn approve_topic_submit(
     if !state.auth.verify_csrf(Some(&u), "mod", &form.csrf_token) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let _ = forum_writes::set_topic_flag(&state.db, topic_id, "approved", 1).await;
+    if forum_writes::set_topic_flag(&state.db, topic_id, "approved", 1)
+        .await
+        .is_ok()
+    {
+        state.notifier.spawn(NotifyEvent::Approve, topic_id);
+    }
     state.invalidate_read_caches().await;
     if let Some(topic) =
         forum_reads::load_topic_view(&state.db, &snapshot, &topic_id.to_string(), 1, Some(&u))

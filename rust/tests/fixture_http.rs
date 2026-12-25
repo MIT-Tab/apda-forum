@@ -1098,3 +1098,186 @@ async fn read_status_is_per_reader_and_follows_the_latest_reply() {
             .contains("forum-poster-topic is-read")
     );
 }
+
+#[tokio::test]
+async fn rust_writes_call_the_signed_wordpress_notification_route() {
+    use std::{
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
+
+    use apda_forum::notify::{NotifyEvent, WpNotifier, sign_notify};
+
+    // A stand-in for the WordPress `asgaros-forum/v1/rust-notify` route. The first call fails
+    // as if WordPress were restarting, so the reply's notification has to be retried.
+    let calls: Arc<Mutex<Vec<String>>> = Arc::default();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let fake_wp = {
+        let calls = Arc::clone(&calls);
+        let attempts = Arc::clone(&attempts);
+        axum::Router::new().route(
+            "/wp-json/asgaros-forum/v1/rust-notify",
+            axum::routing::post(move |body: axum::body::Bytes| {
+                let calls = Arc::clone(&calls);
+                let attempts = Arc::clone(&attempts);
+                async move {
+                    if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                        return StatusCode::SERVICE_UNAVAILABLE;
+                    }
+                    calls
+                        .lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(&body).into_owned());
+                    StatusCode::OK
+                }
+            }),
+        )
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, fake_wp).await.unwrap();
+    });
+
+    let (mut state, _tmp) = setup_fixture().await;
+    state.notifier = Arc::new(
+        WpNotifier::new(
+            Some(format!(
+                "http://{addr}/wp-json/asgaros-forum/v1/rust-notify"
+            )),
+            Some(TEST_SSO_SECRET.to_vec()),
+        )
+        .with_retry_delays(vec![Duration::from_millis(20); 3]),
+    );
+    let router = app(state.clone());
+    let cookie = sso_cookie_for(3, "sid-notify");
+
+    let (st, _, form_html) = send(
+        &router,
+        Request::get("/forum/addtopic/3/")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let csrf = extract_input_value(&form_html, "csrf_token").unwrap();
+    let boundary = "----apdanotifyboundary";
+    fn multipart(boundary: &str, fields: &[(&str, &str)]) -> String {
+        let mut body = String::new();
+        for (name, value) in fields {
+            body.push_str(&format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            ));
+        }
+        body.push_str(&format!("--{boundary}--\r\n"));
+        body
+    }
+    let wait_for_calls = |n: usize| {
+        let calls = Arc::clone(&calls);
+        async move {
+            for _ in 0..250 {
+                if calls.lock().unwrap().len() >= n {
+                    return calls.lock().unwrap().clone();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("WordPress notification route was not called {n} time(s)");
+        }
+    };
+    let parse = |raw: &str| -> std::collections::HashMap<String, String> {
+        url::form_urlencoded::parse(raw.as_bytes())
+            .into_owned()
+            .collect()
+    };
+
+    // 1. A reply: the post is saved and redirected at once; the notification follows.
+    let (st, _, _) = send(
+        &router,
+        Request::post("/forum/addpost/10/")
+            .header(header::COOKIE, &cookie)
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(multipart(
+                boundary,
+                &[
+                    ("csrf_token", csrf.as_str()),
+                    (
+                        "message",
+                        "Reply that subscribers should hear about @boardrep",
+                    ),
+                ],
+            )))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+    let reply_id: i64 = sqlx::query_scalar("SELECT MAX(id) FROM wp_forum_posts")
+        .fetch_one(&state.db.pool)
+        .await
+        .unwrap();
+    let first = parse(&wait_for_calls(1).await[0]);
+    assert_eq!(first["event"], "post");
+    assert_eq!(first["id"], reply_id.to_string());
+    let ts: i64 = first["ts"].parse().unwrap();
+    assert_eq!(
+        first["sig"],
+        sign_notify(TEST_SSO_SECRET, ts, NotifyEvent::Post, reply_id)
+    );
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        2,
+        "the failed first delivery must be retried"
+    );
+
+    // 2. A new topic notifies about the topic (not its first post).
+    let (st, hdrs, _) = send(
+        &router,
+        Request::post("/forum/addtopic/3/")
+            .header(header::COOKIE, &cookie)
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(multipart(
+                boundary,
+                &[
+                    ("csrf_token", csrf.as_str()),
+                    ("subject", "Notify subscribers topic"),
+                    ("message", "Forum subscribers should get this"),
+                ],
+            )))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+    assert_eq!(
+        hdrs.get(header::LOCATION).unwrap(),
+        "/forum/topic/notify-subscribers-topic/"
+    );
+    let topic_id: i64 = sqlx::query_scalar("SELECT MAX(id) FROM wp_forum_topics")
+        .fetch_one(&state.db.pool)
+        .await
+        .unwrap();
+    let second = parse(&wait_for_calls(2).await[1]);
+    assert_eq!(second["event"], "topic");
+    assert_eq!(second["id"], topic_id.to_string());
+    let ts: i64 = second["ts"].parse().unwrap();
+    assert_eq!(
+        second["sig"],
+        sign_notify(TEST_SSO_SECRET, ts, NotifyEvent::Topic, topic_id)
+    );
+
+    // 3. A notifier that WordPress rejects (bad signature, 403) gives up without retrying.
+    let rejecting = WpNotifier::new(
+        Some(format!("http://{addr}/wp-json/asgaros-forum/v1/missing")),
+        Some(TEST_SSO_SECRET.to_vec()),
+    )
+    .with_retry_delays(vec![Duration::from_millis(20); 3]);
+    assert!(!rejecting.deliver(NotifyEvent::Post, reply_id).await);
+}
