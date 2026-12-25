@@ -26,7 +26,9 @@ import zipfile
 CONFIG = Path('/etc/apda-forum-deploy.json')
 HELPERS = Path('/opt/apda-forum-deploy')
 ALLOWED_DIRS = {'admin', 'includes', 'integrations', 'js', 'languages', 'libs', 'skin', 'widgets'}
-ALLOWED_FILES = {'asgaros-forum.php', 'uninstall.php', 'readme.txt', 'LICENSE'}
+# uninstall.php is deliberately absent: a release must not carry the forum's data-wiping
+# uninstall routine (WordPress runs it on "Delete" in wp-admin).
+ALLOWED_FILES = {'asgaros-forum.php', 'readme.txt', 'LICENSE'}
 MAX_ZIP = 32 * 1024 * 1024
 MAX_EXPANDED = 128 * 1024 * 1024
 
