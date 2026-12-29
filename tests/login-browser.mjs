@@ -28,7 +28,10 @@ export async function testLogin(playground) {
         await expect(page.locator('#login')).toHaveCSS('width', '288px');
         const nav = page.locator('.apda-unified-nav');
         await expect(nav).toHaveCSS('height', '56px');
-        await expect(nav).toHaveCSS('font-family', /PT Sans/);
+        await expect(nav).toHaveCSS('font-family', /Roboto Slab/);
+        await expect(nav).toHaveCSS('background-color', 'rgb(2, 95, 176)');
+        await expect(nav.locator('.apda-pillar-link')).toHaveCount(3);
+        await expect(nav.locator('.apda-pillar-link').first()).toHaveCSS('height', '44px');
         await expect(page.locator('#login h1 a')).toHaveCSS('font-family', /PT Sans Narrow/);
         await expect(page.locator('#loginform input[name=redirect_to]')).toHaveValue(destination);
         await expect(page.locator('#login h1 a')).toHaveAttribute('href', 'https://results.apda.online/');
@@ -52,7 +55,7 @@ export async function testLogin(playground) {
         await page.goto(login);
         await page.addStyleTag(captchaStyles);
         await expect(page.locator('#login')).toHaveCSS('width', '410px');
-        await expect(nav).toHaveCSS('background-color', 'rgb(16, 49, 93)');
+        await expect(nav).toHaveCSS('background-color', 'rgb(2, 95, 176)');
         // WordPress schedules autofocus after load and can interrupt a password fill.
         await page.locator('#user_login:focus, #user_pass:focus').waitFor();
         await page.fill('#user_login', 'admin');

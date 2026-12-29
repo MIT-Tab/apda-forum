@@ -68,14 +68,15 @@ function valid_date(string $date): bool {
     return preg_match('/^\d{8}$/D', $date) && DateTimeImmutable::createFromFormat('!Ymd', $date)->format('Ymd') === $date;
 }
 
-function event_dates(array $event): string {
+function event_dates(array $event, bool $full_month = false): string {
     $start = new DateTimeImmutable($event['start']);
     $last = (new DateTimeImmutable($event['end']))->modify('-1 day');
-    $label = $start->format('M j');
+    $pattern = $full_month ? 'F j' : 'M j';
+    $label = $start->format($pattern);
     if ($start == $last) {
         return $label;
     }
-    return $label . ($start->format('Ym') === $last->format('Ym') ? '–' . $last->format('j') : ' – ' . $last->format('M j'));
+    return $label . ($start->format('Ym') === $last->format('Ym') ? '–' . $last->format('j') : ($full_month ? '–' : ' – ') . $last->format($pattern));
 }
 
 function season_events(): array {
@@ -124,17 +125,4 @@ function season_label(array $season): string {
     $start = new DateTimeImmutable($season[0]['start']);
     $year = (int) $start->format('Y') - ($start->format('n') < 7 ? 1 : 0);
     return $year . '–' . substr((string) ($year + 1), -2);
-}
-
-function add_to_calendar(array $event): void {
-    $label = 'Add ' . $event['name'] . ' to Google Calendar';
-    ?>
-    <a class="calendar" href="<?php echo esc_url(calendar_link($event)); ?>" target="_blank" rel="noopener noreferrer"
-        title="<?php echo esc_attr($label); ?>" aria-label="<?php echo esc_attr($label); ?>">
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"
-             fill="none" stroke-linejoin="round" stroke-linecap="round">
-            <path d="M7 3v4m10-4v4M3 9h18M3 5h18v16H3zM12 12v6m-3-3h6"/>
-        </svg>
-    </a>
-    <?php
 }

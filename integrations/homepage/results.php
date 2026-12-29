@@ -69,12 +69,42 @@ function result_cards(string $embed): array {
     return $cards;
 }
 
+function result_link(array $person, bool $with_school = false): string {
+    // A single team link covers both partners. Let the line break between them.
+    $names = array_map('esc_html', explode(' and ', $person['name']));
+    $label = '<span class="player">' . implode('</span> and <span class="player">', $names) . '</span>';
+    $link = '<a href="' . esc_url($person['url']) . '">' . $label . '</a>';
+    if ($with_school && $person['school']) {
+        $link .= ' <span class="school">(' . esc_html($person['school']) . ')</span>';
+    }
+    return $link;
+}
+
+function render_speakers(array $speakers): void {
+    if (array_column($speakers, 'place') === ['1', '2', '3']) {
+        ?>
+        <p class="podium"><?php echo result_link($speakers[0], true); ?> was top speaker, followed by
+            <?php echo result_link($speakers[1], true); ?> and <?php echo result_link($speakers[2], true); ?>.</p>
+        <?php
+    } elseif ($speakers) {
+        // Partial results and ties must keep the exact ranks Black Rod published.
+        ?>
+        <ul class="podium" aria-label="Top speakers">
+            <?php foreach ($speakers as $speaker) : ?>
+                <li><strong><?php echo esc_html($speaker['place']); ?>.</strong> <?php echo result_link($speaker, true); ?></li>
+            <?php endforeach; ?>
+        </ul>
+        <?php
+    }
+}
+
 function render_results(array $past): void {
     $embed = \ApdaBrandChrome::upgrade_recent_results_embed(
         '<iframe src="https://results.apda.online/core/widgets/recent-results/" title="Recent results"></iframe>'
     );
     $cards = result_cards($embed);
     if (!$cards) {
+        echo '<h2><a href="https://results.apda.online/core/tournaments/">Recent results</a></h2>';
         echo $embed;
         return;
     }
@@ -83,7 +113,7 @@ function render_results(array $past): void {
     foreach ($past as $event) {
         $url = $event['tournament'];
         if (isset($cards[$url])) {
-            $cards[$url]['date'] = event_dates($event);
+            $cards[$url]['date'] = event_dates($event, true) . ', ' . substr($event['start'], 0, 4);
         } elseif (count($earlier) < 3 && is_tournament($event)) {
             $earlier[$url] = $event['name'];
         }
@@ -91,37 +121,30 @@ function render_results(array $past): void {
     foreach ($cards as $url => $card) :
         $winner = $card['winner'];
         $finalist = $card['finalist'];
+        $headline = ($winner['school'] ?: $winner['name']) . ' wins at ' . $card['name'];
         ?>
         <article class="recap">
-            <div class="meta">
-                <strong><?php echo esc_html($card['date']); ?></strong>
-                <span><?php echo esc_html($card['teams']); ?></span>
-                <a href="<?php echo esc_url($url); ?>">Full tab</a>
-            </div>
-            <h3><?php echo esc_html(($winner['school'] ?: $winner['name']) . ' wins at ' . $card['name']); ?></h3>
-            <p><a href="<?php echo esc_url($winner['url']); ?>"><?php echo esc_html($winner['name']); ?></a>
-                defeated <a href="<?php echo esc_url($finalist['url']); ?>"><?php echo esc_html($finalist['name']); ?></a>
+            <h2><a href="<?php echo esc_url($url); ?>"><?php echo esc_html($headline); ?></a></h2>
+            <p class="byline">
+                <a href="https://results.apda.online/core/tournaments/">Recent results</a>
+                <?php foreach (array_filter([$card['date'], $card['teams']]) as $detail) : ?>
+                    <span><?php echo esc_html($detail); ?></span>
+                <?php endforeach; ?>
+            </p>
+            <p><?php echo result_link($winner); ?> defeated <?php echo result_link($finalist); ?>
                 <?php if ($finalist['school']) echo 'of ' . esc_html($finalist['school']); ?> in the final.</p>
-            <?php if ($card['speakers']) : ?>
-                <h4>Top speakers</h4>
-                <ol>
-                    <?php foreach ($card['speakers'] as $speaker) : ?>
-                        <li>
-                            <strong><?php echo esc_html($speaker['place']); ?>.</strong>
-                            <a href="<?php echo esc_url($speaker['url']); ?>"><?php echo esc_html($speaker['name']); ?></a>
-                            <small><?php echo esc_html($speaker['school']); ?></small>
-                        </li>
-                    <?php endforeach; ?>
-                </ol>
-            <?php endif; ?>
+            <?php render_speakers($card['speakers']); ?>
+            <nav class="tabs" aria-label="<?php echo esc_attr($card['name'] . ' results'); ?>">
+                <a href="<?php echo esc_url($url); ?>">Full <?php echo esc_html($card['name']); ?> tab</a>
+                <?php if ($earlier && $url === array_key_last($cards)) : ?>
+                    <div class="earlier">
+                        <span>Earlier results</span>
+                        <?php foreach ($earlier as $link => $name) : ?>
+                            <a href="<?php echo esc_url($link); ?>"><?php echo esc_html($name); ?></a>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </nav>
         </article>
     <?php endforeach;
-    if ($earlier) : ?>
-        <nav class="earlier" aria-label="Earlier tabs">
-            <span>Earlier tabs</span>
-            <?php foreach ($earlier as $url => $name) : ?>
-                <a href="<?php echo esc_url($url); ?>"><?php echo esc_html($name); ?></a>
-            <?php endforeach; ?>
-        </nav>
-    <?php endif;
 }

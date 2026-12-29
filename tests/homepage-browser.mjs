@@ -21,9 +21,12 @@ export async function testHomepage(playground) {
         }
         set_transient('apda_home_calendar_v2', $events, 120);
         set_transient('apda_recent_results_embed_v2', require $root . 'tests/homepage-fixture.php', 120);
-        require $root . 'integrations/homepage/front.php';`});
-    const home = new TextDecoder().decode(rendered.bytes).match(/<main id="apda-home">[\s\S]*?<\/footer>/);
-    if (!home) throw new Error('Homepage failed to render: ' + rendered.errors);
+        require $root . 'integrations/homepage/front.php';
+        require $root . 'integrations/homepage/speeches.php';`});
+    const html = new TextDecoder().decode(rendered.bytes);
+    const home = html.match(/<main id="apda-home">[\s\S]*?<\/footer>/);
+    const guide = html.match(/<section id="speaking-times"[\s\S]*?<\/section>/);
+    if (!home || !guide) throw new Error('Homepage failed to render: ' + rendered.errors);
     const url = process.env.FORUM_URL + '/wp-content/plugins/asgaros-forum/';
     const browser = await chromium.launch();
     try {
@@ -37,9 +40,14 @@ export async function testHomepage(playground) {
         }
         const rows = page.locator('#events .event:visible');
         await expect(rows).toHaveCount(6);
+        const open = rows.nth(1).locator('summary');
+        await open.click(); // Event links still work before loading the script.
         await expect(page.locator('#events a[href="https://example.org/invite"]')).toBeVisible();
         await expect(page.locator('#events a[href$="/123"]')).toBeVisible();
+        await open.click();
         await expect(page.locator('.recap li a')).toHaveCount(3);
+        await expect(page.locator('.three-posts img')).toHaveCount(3);
+        await expect(page.locator('#speaking-times')).toHaveCount(0);
         await expect(page.locator('.filters')).toBeHidden();
 
         await page.addScriptTag({url: url + 'js/apda-home.js'});
@@ -64,36 +72,67 @@ export async function testHomepage(playground) {
         await expect(filter).toBeFocused();
         await expect(page.locator('.filters div')).toBeHidden();
 
+        await filter.press('ArrowDown');
+        await expect(page.locator('[data-filter="all"]')).toBeFocused();
+        await page.keyboard.press('ArrowUp');
+        await expect(page.locator('[data-filter="past"]')).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(filter).toBeFocused();
         await choose('online');
         await expect(rows).toHaveCount(1);
-        await expect(rows.locator('.date')).toHaveAttribute('rowspan', '1');
-        await expect(rows.locator('.short')).toHaveText('Online, Open');
-        await expect(rows.locator('.format')).toBeHidden();
+        await expect(rows.locator('time')).toHaveAttribute('datetime', '2099-01-08');
+        await expect(rows.locator('.event-info')).toHaveText('Online, open');
+        await rows.locator('summary').click();
+        await rows.locator('.choices a').first().focus();
+        await page.keyboard.press('Escape');
+        await expect(rows.locator('summary')).toBeFocused();
+        await expect(rows.locator('.choices')).toBeHidden();
         await choose('league');
-        await expect(rows.first().locator('.date')).toHaveAttribute('rowspan', '2');
+        await expect(page.locator('#events ul:visible').first().locator('.event:visible')).toHaveCount(2);
         await expect(page.getByText('APDA Meeting')).toBeHidden();
         await choose('past');
         await expect(rows).toHaveCount(1);
-        await expect(rows.locator('.action a')).toHaveAttribute('href', /tournaments\/1267$/);
+        await rows.locator('summary').click();
+        await expect(rows.locator('.choices a')).toHaveAttribute('href', /tournaments\/1267$/);
         await choose('all');
-        await expect(rows.first().locator('.date')).toHaveAttribute('rowspan', '3');
+        await expect(page.locator('#events ul:visible').first().locator('.event:visible')).toHaveCount(3);
         await page.getByText('More dates').click();
         await expect(rows).toHaveCount(8);
         await page.getByText('Show fewer').click();
         await expect(rows).toHaveCount(6);
 
-        const speech = page.locator('.speeches button').nth(3);
-        await speech.click();
-        await expect(page.locator('#explain')).toContainText('Member of Opposition');
-        await speech.click();
-        await expect(page.locator('#explain')).toBeHidden();
-        for (const width of [320, 390, 811, 1024, 1280]) {
+        for (const width of [320, 390, 640, 811, 1024, 1280]) {
             await page.setViewportSize({width, height: 844});
             await page.evaluate(() => document.documentElement.dataset.darkmode = 'dark');
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-            await expect(rows.first()).toHaveCSS('display', 'table-row');
-            await expect(rows.nth(1).locator('.format')).toBeVisible({visible: width > 980});
+            await expect(rows.first().locator('time')).toBeVisible();
+            await expect(rows.nth(1).locator('.event-info')).toBeVisible();
+            const photos = await page.locator('.story-link img').evaluateAll(async images => {
+                await Promise.all(images.map(img => img.decode()));
+                return images.map(img => [img.clientWidth, img.clientHeight]);
+            });
+            expect(photos[0][0]).toBeGreaterThan(80);
+            for (const [w, h] of photos) {
+                expect(Math.abs(w - photos[0][0])).toBeLessThanOrEqual(1);
+                expect(Math.abs(h - photos[0][1])).toBeLessThanOrEqual(1);
+            }
         }
+        await page.setContent(`<!doctype html><body class="wp-theme-bloghash"><div id="page"><main id="main">${guide[0]}</main></div></body>`);
+        await page.addStyleTag({url: url + 'skin/apda-web/apda-web.css'});
+        await page.addStyleTag({url: url + 'skin/apda-web/wordpress.css'});
+        await page.addStyleTag({url: url + 'skin/apda-speeches.css'});
+        await page.addScriptTag({url: url + 'js/apda-speeches.js'});
+        await page.setViewportSize({width: 320, height: 640});
+        const speeches = page.locator('#speaking-times button');
+        await expect(speeches).toHaveCount(6);
+        await speeches.nth(3).click();
+        await expect(page.locator('#speech-description')).toContainText('Member of Opposition');
+        await speeches.nth(4).press('Enter');
+        await expect(speeches.nth(3)).toHaveAttribute('aria-expanded', 'false');
+        await expect(page.locator('#speech-description')).toContainText('Leader of Opposition Rebuttal');
+        await speeches.nth(4).click();
+        await expect(page.locator('#speech-description')).toBeHidden();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
         expect(errors).toEqual([]);
         console.log('Homepage schedule, filters, results, and speech details verified');
     } finally {
