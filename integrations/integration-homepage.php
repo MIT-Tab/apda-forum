@@ -16,7 +16,7 @@ function front_template($template) {
 
     // The production guard adds the release ID to the plugin version at
     // wp_enqueue_scripts priority 1. Read it after that to bust the browser cache.
-    add_action('wp_enqueue_scripts', __NAMESPACE__ . '\\enqueue_home_assets');
+    add_action('wp_enqueue_scripts', __NAMESPACE__ . '\\enqueue_home_assets', 20);
     return __DIR__ . '/homepage/front.php';
 }
 
@@ -49,8 +49,43 @@ add_action('wp_head', __NAMESPACE__ . '\\print_league_styles', 1000);
 function enqueue_home_assets(): void {
     global $asgarosforum;
     $base = $asgarosforum->plugin_url;
+    // This template renders the APDA drawer. The theme's second menu script
+    // assumes its own header exists when crossing the mobile breakpoint.
+    if (get_template() === 'bloghash') {
+        wp_dequeue_script('bloghash');
+    }
     wp_enqueue_style('apda-home', $base . 'skin/apda-home.css', [], $asgarosforum->version);
     wp_enqueue_script('apda-home', $base . 'js/apda-home.js', [], $asgarosforum->version, true);
 }
 
 add_filter('template_include', __NAMESPACE__ . '\\front_template');
+
+// Keep the interactive timing reference with the existing novice introduction.
+// WordPress still owns the page content, including previews and revisions.
+function show_speaking_times(): bool {
+    return class_exists('ApdaBrandChrome') && is_page('for-novices') && !is_front_page()
+        && !is_admin() && !is_feed() && !is_preview() && !is_customize_preview()
+        && !(defined('REST_REQUEST') && REST_REQUEST) && !post_password_required();
+}
+
+function enqueue_speaking_assets(): void {
+    global $asgarosforum;
+    if (!show_speaking_times()) {
+        return;
+    }
+    $base = $asgarosforum->plugin_url;
+    wp_enqueue_style('apda-speeches', $base . 'skin/apda-speeches.css', [], $asgarosforum->version);
+    wp_enqueue_script('apda-speeches', $base . 'js/apda-speeches.js', [], $asgarosforum->version, true);
+}
+add_action('wp_enqueue_scripts', __NAMESPACE__ . '\\enqueue_speaking_assets');
+
+function novice_speaking_times($content) {
+    if (!in_the_loop() || !is_main_query() || get_the_ID() !== get_queried_object_id()
+        || !show_speaking_times() || str_contains($content, 'id="speaking-times"')) {
+        return $content;
+    }
+    ob_start();
+    require __DIR__ . '/homepage/speeches.php';
+    return ob_get_clean() . $content;
+}
+add_filter('the_content', __NAMESPACE__ . '\\novice_speaking_times', 20);

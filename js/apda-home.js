@@ -7,14 +7,11 @@
     const trigger = filter.querySelector('summary');
     const options = filter.querySelectorAll('[data-filter]');
     const title = agenda.querySelector('h2');
-    const table = agenda.querySelector('table');
+    const events = agenda.querySelector('#events');
     const more = agenda.querySelector('.more');
     const empty = agenda.querySelector('.no-events');
-    const groups = Array.from(table.tBodies, body => ({
-        body,
-        month: body.querySelector('.month'),
-        date: body.querySelector('.date'),
-        rows: Array.from(body.querySelectorAll('.event')),
+    const groups = Array.from(events.querySelectorAll('ul[data-date]'), list => ({
+        list, rows: Array.from(list.children),
     }));
     let selected = 'all';
     let expanded = false;
@@ -26,25 +23,16 @@
 
     function update() {
         let count = 0;
-        let lastMonth = '';
         let hasMore = false;
-        for (const {body, month, date, rows} of groups) {
+        for (const {list, rows} of groups) {
             const visible = rows.filter(row => matches(row, selected));
             if (count >= 6 && visible.length) hasMore = true;
-            body.hidden = !visible.length || (count >= 6 && !expanded);
-            if (body.hidden) continue;
-
-            month.hidden = body.dataset.month === lastMonth;
-            month.classList.toggle('subsequent', count > 0);
-            lastMonth = body.dataset.month;
+            list.hidden = !visible.length || (count >= 6 && !expanded);
             for (const row of rows) row.hidden = !visible.includes(row);
-            // The first event on a shared date may have been filtered out.
-            visible[0].prepend(date);
-            date.rowSpan = visible.length;
             count += visible.length;
         }
         empty.hidden = count > 0;
-        table.hidden = !count;
+        events.hidden = !count;
         more.hidden = !hasMore;
         more.textContent = expanded ? 'Show fewer' : 'More dates';
         more.setAttribute('aria-expanded', String(expanded));
@@ -68,6 +56,13 @@
         if (event.key === 'Escape') {
             filter.open = false;
             trigger.focus();
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            filter.open = true;
+            const choices = Array.from(options).filter(option => !option.disabled);
+            const current = choices.indexOf(event.target);
+            const next = event.key === 'ArrowDown' ? current + 1 : (current < 1 ? choices.length - 1 : current - 1);
+            choices[next % choices.length].focus();
         }
     });
     for (const type of ['click', 'focusin']) {
@@ -75,23 +70,19 @@
             if (filter.open && !filter.contains(event.target)) filter.open = false;
         });
     }
+    events.addEventListener('keydown', event => {
+        const details = event.target.closest('details[open]');
+        if (event.key === 'Escape' && details) {
+            details.open = false;
+            details.querySelector('summary').focus();
+        }
+    });
     more.addEventListener('click', () => {
+        const before = more.getBoundingClientRect().top;
         expanded = !expanded;
         update();
-        if (!expanded) more.scrollIntoView({block: 'nearest'});
+        // On collapse keep the control in reach even on a long mobile list.
+        if (!expanded) window.scrollBy(0, more.getBoundingClientRect().top - before);
     });
     update();
-
-    const speeches = home.querySelectorAll('.speeches button');
-    const explain = home.querySelector('#explain');
-    for (const button of speeches) {
-        button.addEventListener('click', () => {
-            const open = button.getAttribute('aria-expanded') !== 'true';
-            for (const other of speeches) other.setAttribute('aria-expanded', String(open && other === button));
-            const name = document.createElement('strong');
-            name.textContent = button.title;
-            explain.replaceChildren(name, ' ' + button.dataset.description);
-            explain.hidden = !open;
-        });
-    }
 })();
