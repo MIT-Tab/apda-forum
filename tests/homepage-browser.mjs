@@ -22,8 +22,8 @@ export async function testHomepage(playground) {
         set_transient('apda_home_calendar_v2', $events, 120);
         set_transient('apda_recent_results_embed_v2', require $root . 'tests/homepage-fixture.php', 120);
         require $root . 'integrations/homepage/front.php';`});
-    const main = new TextDecoder().decode(rendered.bytes).match(/<main id="apda-home">[\s\S]*?<\/main>/);
-    if (!main) throw new Error('Homepage failed to render: ' + rendered.errors);
+    const home = new TextDecoder().decode(rendered.bytes).match(/<main id="apda-home">[\s\S]*?<\/footer>/);
+    if (!home) throw new Error('Homepage failed to render: ' + rendered.errors);
     const url = process.env.FORUM_URL + '/wp-content/plugins/asgaros-forum/';
     const browser = await chromium.launch();
     try {
@@ -31,7 +31,7 @@ export async function testHomepage(playground) {
         const page = await browser.newPage({viewport: {width: 390, height: 844}});
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
-        await page.setContent(`<!doctype html><body class="apda-front">${main[0]}</body>`);
+        await page.setContent(`<!doctype html><body class="apda-front">${home[0]}</body>`);
         for (const file of ['apda-home.css', 'apda-web/apda-web.css', 'apda-web/wordpress.css']) {
             await page.addStyleTag({url: url + 'skin/' + file});
         }
@@ -44,6 +44,13 @@ export async function testHomepage(playground) {
 
         await page.addScriptTag({url: url + 'js/apda-home.js'});
         await page.evaluate(() => document.fonts.ready);
+        const footer = page.locator('.home-footer');
+        const main = await page.locator('#apda-home').boundingBox();
+        expect((await footer.boundingBox()).y).toBeGreaterThanOrEqual(main.y + main.height);
+        await page.setViewportSize({width: 1920, height: 1440});
+        const bar = await footer.boundingBox();
+        expect(Math.round(bar.y + bar.height)).toBe(1440);
+        await page.setViewportSize({width: 390, height: 844});
         const filter = page.locator('.filters summary');
         const choose = async value => {
             await filter.click();
