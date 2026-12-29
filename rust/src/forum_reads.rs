@@ -1596,6 +1596,7 @@ pub struct SearchableForum {
 #[derive(Debug, Clone, Serialize)]
 pub struct SearchResultItem {
     pub post_id: i64,
+    pub post_page: i64,
     pub topic_id: i64,
     pub topic_name: String,
     pub topic_slug: String,
@@ -1763,6 +1764,13 @@ pub async fn run_search(
 
     let per_page = snapshot.options.topics_per_page.max(1);
     let date_expr = db.date_text("p.date");
+    // Historical imports have higher IDs than newer discussions. Sort before
+    // pagination by the date shown in the result, using IDs only to break ties.
+    let direction = if filters.search_sort == "oldest" {
+        "ASC"
+    } else {
+        "DESC"
+    };
 
     if !search_posts {
         // Thread-first default: query `forum_topics` directly (fast FULLTEXT on `t.name`),
@@ -1834,11 +1842,11 @@ pub async fn run_search(
         let page = page.clamp(1, total_pages);
         let offset = (page - 1) * per_page;
 
-        let order_sql = if filters.search_sort == "oldest" {
-            "t.id ASC"
-        } else {
-            "t.id DESC"
-        };
+        // Use the same opening post as the thread view and the excerpt below.
+        // Only read its timestamp here, not the full text of every matching thread.
+        let opened = format!(
+            "(SELECT op.date FROM {p_tbl} op WHERE op.parent_id = t.id ORDER BY op.id LIMIT 1)"
+        );
         let query_sql = format!(
             "SELECT t.id AS topic_id, t.name AS topic_name, t.slug AS topic_slug, t.author_id, \
                     f.name AS forum_name, f.slug AS forum_slug, \
@@ -1848,7 +1856,7 @@ pub async fn run_search(
              INNER JOIN {f_tbl} f ON f.id = t.parent_id \
              LEFT JOIN {u_tbl} u ON u.ID = t.author_id \
              WHERE {where_sql} \
-             ORDER BY {order_sql} LIMIT ? OFFSET ?"
+             ORDER BY {opened} {direction}, t.id {direction} LIMIT ? OFFSET ?"
         );
         let mut q = crate::db::raw_query(query_sql);
         for b in &binds {
@@ -1908,6 +1916,7 @@ pub async fn run_search(
             let (post_id, raw_text, pdate) = first_post_by_topic.remove(&tid).unwrap_or_default();
             results.push(SearchResultItem {
                 post_id,
+                post_page: 1,
                 topic_id: tid,
                 topic_name: unslash_col(&r, "topic_name"),
                 topic_slug: r.try_get("topic_slug").unwrap_or_default(),
@@ -1999,14 +2008,14 @@ pub async fn run_search(
     all_binds.extend(binds);
 
     let where_sql = where_parts.join(" AND ");
-    let count_sql = format!(
-        "SELECT COUNT(*) FROM {p_tbl} p {ft_join_sql}\
+    let matches = format!(
+        "FROM {p_tbl} p {ft_join_sql}\
          INNER JOIN {t_tbl} t ON t.id = p.parent_id \
          INNER JOIN {f_tbl} f ON f.id = t.parent_id \
          LEFT JOIN {u_tbl} u ON u.ID = p.author_id \
          WHERE {where_sql}"
     );
-    let mut cq = crate::db::raw_scalar::<i64>(count_sql);
+    let mut cq = crate::db::raw_scalar::<i64>(format!("SELECT COUNT(*) {matches}"));
     for b in &all_binds {
         cq = match b {
             Bind::Int(v) => cq.bind(*v),
@@ -2019,23 +2028,22 @@ pub async fn run_search(
     let page = page.clamp(1, total_pages);
     let offset = (page - 1) * per_page;
 
-    let order_sql = if filters.search_sort == "oldest" {
-        "p.id ASC"
-    } else {
-        "p.id DESC"
-    };
+    // Page the IDs before fetching large bodies or counting the posts preceding
+    // each hit. Topic pages are in ID order and include non-matching replies.
+    let order_sql = format!("p.date {direction}, p.id {direction}");
     let query_sql = format!(
         "SELECT p.id AS post_id, p.text, {date_expr} AS post_date, p.author_id, \
+                (SELECT COUNT(*) FROM {p_tbl} prev WHERE prev.parent_id = p.parent_id AND prev.id < p.id) AS preceding_posts, \
                 t.id AS topic_id, t.name AS topic_name, t.slug AS topic_slug, \
                 f.name AS forum_name, f.slug AS forum_slug, \
                 COALESCE(u.display_name, u.user_login, 'Deleted User') AS author_name, \
                 COALESCE(u.user_nicename, '') AS author_slug \
-         FROM {p_tbl} p {ft_join_sql}\
+         FROM (SELECT p.id {matches} ORDER BY {order_sql} LIMIT ? OFFSET ?) hits \
+         INNER JOIN {p_tbl} p ON p.id = hits.id \
          INNER JOIN {t_tbl} t ON t.id = p.parent_id \
          INNER JOIN {f_tbl} f ON f.id = t.parent_id \
          LEFT JOIN {u_tbl} u ON u.ID = p.author_id \
-         WHERE {where_sql} \
-         ORDER BY {order_sql} LIMIT ? OFFSET ?"
+         ORDER BY {order_sql}"
     );
     let mut q = crate::db::raw_query(query_sql);
     for b in &all_binds {
@@ -2058,6 +2066,8 @@ pub async fn run_search(
             .unwrap_or_default();
         results.push(SearchResultItem {
             post_id: r.try_get("post_id")?,
+            post_page: 1 + r.try_get::<i64, _>("preceding_posts")?
+                / snapshot.options.posts_per_page.max(1),
             topic_id: r.try_get("topic_id")?,
             topic_name: unslash_col(&r, "topic_name"),
             topic_slug: r.try_get("topic_slug").unwrap_or_default(),
