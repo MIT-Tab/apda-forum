@@ -15,6 +15,10 @@ body.apda-front {
     --online: #016355;
     --highlight: #e4f4ed;
     --opp: #9d462e;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
     margin: 0;
     padding: 0;
     font: 400 16px/1.42 var(--body);
@@ -272,7 +276,7 @@ html[data-darkmode="dark"] #apda-home h1 span { color: #b3d8ff; }
 #apda-home .bracing svg { display: block; width: 92%; margin: auto; }
 #explain { margin-top: 12px; font-size: 15px; }
 
-.apda-front .home-footer { background: var(--nav); padding: 20px 0; color: #e4edff; font-size: 14px; }
+.apda-front .home-footer { margin-top: auto; background: var(--nav); padding: 20px 0; color: #e4edff; font-size: 14px; }
 .home-footer .home-width, .home-footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
 .home-footer .home-width { justify-content: space-between; }
 .apda-front .home-footer a { color: white; }
