@@ -25,8 +25,6 @@ use crate::{
     permissions, reactions,
 };
 
-const ASSET_VERSION: &str = "9";
-
 const APDA_NAV_CSS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.css");
 const APDA_NAV_JS: &str = include_str!("../../scripts/deploy/apda-nav/apda-nav.js");
 const FORUM_CSS: &str = include_str!("../assets/forum.css");
@@ -47,8 +45,39 @@ fn count_label(count: i64, label: &str) -> String {
     format!("{digits} {label}{suffix}")
 }
 
+// The navigation and forum assets ship inside the binary. WordPress publishes
+// the shared theme separately, even while this process is running.
+fn asset_key(parts: &[&str]) -> String {
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    for part in parts {
+        hash.update(part.as_bytes());
+    }
+    hex::encode(&hash.finish().as_ref()[..8])
+}
+
+fn wordpress_revision(marker: &str) -> Option<&str> {
+    let value = marker.trim();
+    (value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit())).then(|| &value[..12])
+}
+
+fn web_skin_version() -> String {
+    static FALLBACK: LazyLock<String> =
+        LazyLock::new(|| asset_key(&[include_str!("../../skin/apda-web/apda-web.css")]));
+    std::fs::read_to_string("/var/lib/apda-forum-deploy/asset-version")
+        .ok()
+        .as_deref()
+        .and_then(wordpress_revision)
+        .unwrap_or(&FALLBACK)
+        .to_owned()
+}
+
 static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
     let mut env = Environment::new();
+    env.add_global(
+        "asset_version",
+        asset_key(&[APDA_NAV_CSS, APDA_NAV_JS, FORUM_CSS, FORUM_JS]),
+    );
+    env.add_function("web_skin_version", web_skin_version);
     env.add_filter("count_label", count_label);
     env.set_auto_escape_callback(|_| AutoEscape::Html);
     let views: &[(&str, &str)] = &[
@@ -545,7 +574,6 @@ async fn overview(
             page_title => snapshot.options.forum_title,
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -705,7 +733,6 @@ async fn forum_view(
             page_title => data.forum.name,
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -813,7 +840,6 @@ async fn topic_view(
             page_title => topic.name,
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -873,7 +899,6 @@ async fn activity_view(
             page_title => "Recent Activity",
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -1021,7 +1046,6 @@ async fn search_view(
             page_title => "Search Forum",
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -1073,7 +1097,6 @@ async fn unread_view(
             page_title => "Unread Topics",
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -1202,7 +1225,6 @@ async fn members_view(
             page_title => "Members",
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -1263,7 +1285,6 @@ async fn profile_view(
             page_title => format!("Profile: {}", profile.name),
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -1346,7 +1367,6 @@ async fn history_view(
             page_title => format!("Post History: {}", data.profile.name),
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -1390,7 +1410,6 @@ async fn reports_view(
             page_title => "Reported Posts",
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -1435,7 +1454,6 @@ async fn unapproved_view(
             page_title => "Unapproved Topics",
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -1488,7 +1506,6 @@ async fn add_topic_form(
             page_title => format!("New Topic in {}", forum.name),
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -1784,7 +1801,6 @@ async fn edit_post_form(
             page_title => "Edit Post",
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => user,
@@ -2059,7 +2075,6 @@ async fn move_topic_form(
             page_title => format!("Move Topic: {}", topic.name),
             blog_name => snapshot.blog_name,
             site_url => snapshot.site_url,
-            asset_version => ASSET_VERSION,
             options => snapshot.options,
             nav_menu => snapshot.nav_menu,
             current_user => Some(u),
@@ -2384,6 +2399,21 @@ async fn react_api(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asset_urls_follow_independent_deployments() {
+        assert_eq!(
+            wordpress_revision("0123456789abcdef0123456789abcdef01234567\n"),
+            Some("0123456789ab")
+        );
+        for invalid in ["", "short", &"x".repeat(40), &"é".repeat(20)] {
+            assert_eq!(wordpress_revision(invalid), None);
+        }
+        assert_ne!(
+            asset_key(&["site", "styles"]),
+            asset_key(&["site", "new styles"])
+        );
+    }
 
     #[test]
     fn forum_count_labels() {

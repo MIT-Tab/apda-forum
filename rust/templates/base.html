@@ -7,7 +7,7 @@
   <link rel="preload" href="/wp-content/plugins/asgaros-forum/skin/apda-web/pt-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/forum/assets/apda-nav.css?v={{ asset_version }}">
   <link rel="stylesheet" href="/forum/assets/forum.css?v={{ asset_version }}">
-  <link rel="stylesheet" href="/wp-content/plugins/asgaros-forum/skin/apda-web/apda-web.css?v={{ asset_version }}">
+  <link rel="stylesheet" href="/wp-content/plugins/asgaros-forum/skin/apda-web/apda-web.css?ver={{ web_skin_version() }}">
   <script>(function(){try{var m=document.cookie.match(/(?:^|;\s*)apda_theme=(light|dark)(?:;|$)/);var s=m?m[1]:null;if(!s){var l=localStorage.getItem('darkmode')||localStorage.getItem('theme');if(l==='dark'||l==='light')s=l;}var d=s||((window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light');document.documentElement.setAttribute('data-darkmode',d);document.documentElement.setAttribute('data-theme',d);}catch(e){}})();</script>
 </head>
 <body>
@@ -75,8 +75,8 @@
       {% endif %}
     </ul>
 
-    <form class="apda-desktop-search" method="get" action="/forum/search/" role="search">
-      <input type="search" name="keywords" maxlength="200" placeholder="Search threads" aria-label="Search forum threads">
+    <form class="apda-desktop-search" method="get" action="{{ site_url }}/" role="search" aria-label="Search APDA">
+      <input type="search" name="s" placeholder="Search APDA" aria-label="Search APDA">
       <button type="submit">Search</button>
     </form>
   </div>
@@ -94,7 +94,7 @@
 
     <div class="apda-hdr-auth">
       {% if current_user %}
-      <a class="apda-hdr-user" href="/forum/profile/{{ current_user.nicename }}/" title="{{ current_user.display_name }}">
+      <a class="apda-hdr-user" href="https://results.apda.online/core/my-profile/" title="{{ current_user.display_name }}">
         <span class="apda-hdr-avatar" aria-hidden="true">{{ current_user.initial }}</span>
         <span class="apda-hdr-username">{{ current_user.display_name }}</span>
       </a>
@@ -109,9 +109,9 @@
 <div id="apda-mobile-backdrop" aria-hidden="true"></div>
 <aside id="apda-mobile-drawer" role="navigation" aria-label="APDA Mobile Navigation">
   <div class="apda-dr-head">
-    <a class="apda-dr-brand" href="/forum/">
+    <a class="apda-dr-brand" href="{{ site_url }}/">
       <img class="apda-nav-crest" src="{{ site_url }}/wp-content/uploads/2020/05/APDA-Logo-Squarized-150x150.png" alt="" width="24" height="24" decoding="async">
-      <span>APDA Forum</span>
+      <span>APDA</span>
     </a>
     <button type="button" class="apda-dr-close" id="apda-mobile-close" aria-label="Close menu">&times;</button>
   </div>
@@ -160,8 +160,8 @@
     {% endif %}
   </ul>
 
-  <form class="apda-dr-search" method="get" action="/forum/search/" role="search">
-    <input type="search" name="keywords" maxlength="200" placeholder="Search threads" aria-label="Search forum threads">
+  <form class="apda-dr-search" method="get" action="{{ site_url }}/" role="search" aria-label="Search APDA">
+    <input type="search" name="s" placeholder="Search APDA" aria-label="Search APDA">
     <button type="submit">Search</button>
   </form>
 
@@ -175,37 +175,35 @@
 </aside>
 
 <main class="af-shell" id="af-wrapper">
+  {% block forum_heading %}{% endblock %}
   <div id="forum-header">
-    <button id="forum-navigation-mobile-btn" type="button" aria-controls="forum-navigation" aria-expanded="false">
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h14M1 8h14M1 13h14" stroke="currentColor" stroke-width="1.6"/></svg>
-      <span>Menu</span>
-    </button>
     <nav id="forum-navigation" aria-label="Forum Sections">
-      <a href="/forum/"{% if active_tab == "overview" %} class="is-active"{% endif %}>Forum</a>
-      {% if options.enable_activity %}
-      <a href="/forum/activity/"{% if active_tab == "activity" %} class="is-active"{% endif %}>Activity</a>
-      {% endif %}
-      <a href="/forum/unread/"{% if active_tab == "unread" %} class="is-active"{% endif %}>Unread</a>
-      {% if options.enable_memberslist and (current_user or not options.memberslist_loggedin_only) %}
-      <a href="/forum/members/"{% if active_tab == "members" %} class="is-active"{% endif %}>Members</a>
-      {% endif %}
+      <a href="/forum/"{% if active_tab == "overview" %} aria-current="page"{% endif %}>Forum</a>
       {% if current_user and options.enable_profiles %}
-      <a href="/forum/profile/{{ current_user.nicename }}/"{% if active_tab == "profile" %} class="is-active"{% endif %}>Profile</a>
+      <a href="/forum/profile/{{ current_user.nicename }}/"{% if active_tab == "profile" %} aria-current="page"{% endif %}>Profile</a>
       {% endif %}
+      {% if options.enable_memberslist and (current_user or not options.memberslist_loggedin_only) %}
+      <a href="/forum/members/"{% if active_tab == "members" %} aria-current="page"{% endif %}>Members</a>
+      {% endif %}
+      <a href="/forum/unread/"{% if active_tab == "unread" %} aria-current="page"{% endif %}>Unread</a>
+      {% if options.enable_activity %}
+      <a href="/forum/activity/"{% if active_tab == "activity" %} aria-current="page"{% endif %}>Activity</a>
+      {% endif %}
+      {% if current_user %}<a href="{{ logout_url }}">Log out</a>{% endif %}
       {% if current_user and current_user.is_moderator %}
-      <a href="/forum/reports/"{% if active_tab == "reports" %} class="is-active"{% endif %}>Reports</a>
-      <a href="/forum/unapproved/"{% if active_tab == "unapproved" %} class="is-active"{% endif %}>Unapproved</a>
+      <a href="/forum/reports/"{% if active_tab == "reports" %} aria-current="page"{% endif %}>Reports</a>
+      <a href="/forum/unapproved/"{% if active_tab == "unapproved" %} aria-current="page"{% endif %}>Unapproved</a>
       {% endif %}
     </nav>
     {% if options.enable_search and active_tab != "search" %}
     <div id="forum-search">
-      <form method="get" action="/forum/search/" role="search">
+      <form method="get" action="/forum/search/" role="search" aria-label="Search discussions">
         <button type="submit" aria-label="Search forum">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         </button>
-        <input type="search" name="keywords" maxlength="200" placeholder="Search forum" aria-label="Search forum threads">
+        <input type="search" name="keywords" maxlength="200" placeholder="Search discussions" aria-label="Search discussions">
       </form>
-      <a class="af-search-filters-link" href="/forum/search/"><span class="af-filter-label">Search </span>Filters</a>
+      <a class="af-search-filters-link" href="/forum/search/">Filters</a>
     </div>
     {% endif %}
   </div>

@@ -558,21 +558,45 @@ const UNIFIED_SCHEDULE_URL: &str = "https://results.apda.online/core/schedules/"
 
 pub(crate) fn canonicalize_nav_url(url: String, site_url: &str) -> String {
     let trimmed = url.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    let site_lower = site_url.trim().trim_end_matches('/').to_ascii_lowercase();
-    let is_legacy_schedule = lower == "/schedule"
-        || lower == "/schedule/"
-        || lower == "https://apda.online/schedule"
-        || lower == "https://apda.online/schedule/"
-        || lower == "http://apda.online/schedule"
-        || lower == "http://apda.online/schedule/"
-        || (!site_lower.is_empty()
-            && (lower == format!("{site_lower}/schedule")
-                || lower == format!("{site_lower}/schedule/")));
-    if is_legacy_schedule {
-        UNIFIED_SCHEDULE_URL.to_owned()
-    } else {
-        url
+    let site = site_url.trim().trim_end_matches('/');
+    let base = trimmed.split('#').next().unwrap_or_default();
+    let (address, query) = base.split_once('?').unwrap_or((base, ""));
+    let lower = address.to_ascii_lowercase();
+    let local = site.to_ascii_lowercase();
+    // Mirror the league site's menu aliases. Never redirect another host's
+    // calculator or rewrite a similarly named page.
+    let path = [
+        local.as_str(),
+        "https://apda.online",
+        "http://apda.online",
+        "https://www.apda.online",
+        "http://www.apda.online",
+    ]
+    .iter()
+    .filter(|prefix| !prefix.is_empty())
+    .find_map(|prefix| lower.strip_prefix(prefix).filter(|p| p.starts_with('/')))
+    .unwrap_or(&lower);
+    match path {
+        "/schedule" | "/schedule/" if !trimmed.contains(['?', '#']) => {
+            UNIFIED_SCHEDULE_URL.to_owned()
+        }
+        "/calc" | "/calc/" | "/calc/index.php" => {
+            let mut link = format!("{site}/point-calculator/");
+            let mut separator = '?';
+            for arg in query.split('&') {
+                if let Some((name, count)) = arg.split_once('=')
+                    && matches!(name, "teams" | "teamCount" | "schools")
+                    && !count.is_empty()
+                    && count.bytes().all(|c| c.is_ascii_digit())
+                {
+                    link.push(separator);
+                    link.push_str(arg);
+                    separator = '&';
+                }
+            }
+            link
+        }
+        _ => url,
     }
 }
 
@@ -867,6 +891,26 @@ mod tests {
             canonicalize_nav_url("https://apda.online/about/".into(), "https://apda.online"),
             "https://apda.online/about/"
         );
+    }
+
+    #[test]
+    fn menu_points_to_the_shared_calculator() {
+        let rewrite = |url: &str| canonicalize_nav_url(url.into(), "https://apda.online/");
+        assert_eq!(rewrite("/calc/"), "https://apda.online/point-calculator/");
+        assert_eq!(
+            rewrite(
+                "https://www.apda.online/calc/index.php?teamCount=47&schools=4&tracking=x&teams=oops"
+            ),
+            "https://apda.online/point-calculator/?teamCount=47&schools=4"
+        );
+        for url in [
+            "https://elsewhere.example/calc/",
+            "https://apda.online.example/calc/",
+            "/calc/help",
+            "/core/schedules/?season=2019",
+        ] {
+            assert_eq!(rewrite(url), url);
+        }
     }
 
     #[test]

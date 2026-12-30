@@ -300,6 +300,53 @@ async fn send(
 }
 
 #[tokio::test]
+async fn signed_in_navigation_separates_site_and_discussion_search() {
+    let (state, _tmp) = setup_fixture().await;
+    let router = app(state);
+    for user in [1, 2] {
+        let (status, _, body) = send(
+            &router,
+            Request::get("/forum/")
+                .header(header::COOKIE, sso_cookie_for(user, "sid-navigation"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body.matches(r#"name="s" placeholder="Search APDA""#)
+                .count(),
+            2
+        );
+        assert_eq!(body.matches(r#"action="/forum/search/""#).count(), 1);
+        assert!(
+            body.contains(r#"name="keywords" maxlength="200" placeholder="Search discussions""#)
+        );
+        assert!(!body.contains("forum-navigation-mobile-btn"));
+        assert!(body.contains("apda-web.css?ver="));
+        let toolbar = body
+            .split_once(r#"id="forum-navigation""#)
+            .unwrap()
+            .1
+            .split_once("</nav>")
+            .unwrap()
+            .0;
+        for label in [
+            "Forum", "Profile", "Members", "Unread", "Activity", "Log out",
+        ] {
+            assert!(
+                toolbar.contains(&format!(">{label}</a>")),
+                "missing {label}"
+            );
+        }
+        assert_eq!(toolbar.contains("Reports"), user == 1);
+        assert_eq!(toolbar.contains("Unapproved"), user == 1);
+        assert!(body.find(r#"<h1"#).unwrap() < body.find(r#"id="forum-header""#).unwrap());
+        assert_eq!(body.matches("<h1").count(), 1);
+    }
+}
+
+#[tokio::test]
 async fn anonymous_redirected_and_wordpress_native_cookie_authenticates() {
     let (state, _tmp) = setup_fixture().await;
     let router = app(state.clone());
