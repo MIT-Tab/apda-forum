@@ -41,6 +41,7 @@
     var activePrefetches = 0;
     var activeNavToken = 0;
     var lastPointerSwap = { url: '', at: 0 };
+    var displayedUrl = canonicalize(window.location.href);
 
     // Record existing stylesheet & script signatures so we fall back if a target page requires extra page-specific assets.
     var loadedStyleIds = new Set();
@@ -428,6 +429,7 @@
         }
 
         var fullHref = targetUrl + (hash || '');
+        displayedUrl = targetUrl;
         if (pushHistory) {
             window.history.pushState({ apdaSitePjax: true, url: targetUrl }, parsed.title, fullHref);
         }
@@ -547,6 +549,9 @@
     // Back/Forward history navigation (60 s instant RAM restore!).
     window.addEventListener('popstate', function () {
         var canon = canonicalize(window.location.href);
+        // Native section links also fire popstate. Replacing the current
+        // article with its cached HTML drops focus and all its listeners.
+        if (canon && canon === displayedUrl) return;
         if (!canon) {
             window.location.reload();
             return;

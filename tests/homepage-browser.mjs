@@ -157,5 +157,66 @@ async function testWordPressTheme(browser, url) {
     await page.evaluate(() => document.documentElement.dataset.darkmode = 'dark');
     await expect(page.locator('#main')).toHaveCSS('background-color', 'rgb(9, 9, 9)');
     await expect(page.locator('#colophon a')).toHaveCSS('color', 'rgb(150, 203, 255)');
+    await testReadingPages(page, url);
     await page.close();
+}
+
+async function testReadingPages(page, url) {
+    // A real origin lets us exercise the query string, including clearing it.
+    const fixture = new URL('/reading-fixture/', url).href;
+    await page.route(fixture, route => route.fulfill({contentType: 'text/html', body: '<!doctype html>'}));
+    await page.goto(fixture);
+    await page.setContent(`<!doctype html><body class="wp-theme-bloghash apda-reading apda-reading-contacts">
+        <div id="page"><div id="main"><main id="content">
+        <figure class="wp-block-table"><table><tbody>
+        <tr><td>Name</td><td>Point of Contact</td><td>Team Point of Contact</td></tr>
+        <tr><td>North</td><td>Alex Lee</td><td><a href="mailto:team@example.org">North Debate</a></td></tr>
+        <tr><td>South</td><td>Jordan Avery</td><td></td></tr>
+        </tbody></table></figure></main></div></div></body>`);
+    await page.addStyleTag({url: url + 'skin/apda-web/wordpress.css'});
+    await page.addScriptTag({url: url + 'js/apda-contacts.js'});
+    const search = page.getByRole('searchbox');
+    await expect(page.locator('th:visible')).toHaveCount(2);
+    await expect(page.locator('td:first-child a')).toHaveAttribute('href', 'mailto:team@example.org');
+    await search.fill('LEE north');
+    await expect(page.locator('output')).toHaveText('1 school');
+    expect(new URL(page.url()).searchParams.get('q')).toBe('LEE north');
+    // A history restore supplies a snapshot. The lookup must bind to the
+    // restored elements without duplicating headers or losing contact links.
+    await page.evaluate(() => {
+        const content = document.getElementById('content');
+        content.innerHTML = content.innerHTML;
+        document.dispatchEvent(new CustomEvent('apda:site-pjax-swapped'));
+    });
+    await expect(search).toHaveValue('LEE north');
+    await search.fill('unmatched');
+    await expect(page.locator('table')).toBeHidden();
+    await search.fill('');
+    await expect(page.locator('tbody tr:visible')).toHaveCount(2);
+    await page.setViewportSize({width: 1024, height: 720});
+    await expect(page.locator('th:visible')).toHaveCount(3);
+    await expect(page.locator('td:last-child a')).toHaveCount(1);
+
+    await page.setViewportSize({width: 390, height: 844});
+    await page.setContent(`<!doctype html><div id="page"><header id="masthead"></header>
+        <main id="main"><div class="apda-rulebook">
+        <nav><a href="#chapter">Chapter one</a></nav>
+        <div style="height:1200px"></div><h2 id="chapter">Chapter one</h2>
+        <div style="height:1200px"></div></div></main><footer id="colophon"></footer></div>`);
+    await page.addStyleTag({url: url + 'skin/apda-web/wordpress.css'});
+    await page.addScriptTag({url: url + 'js/apda-contents.js'});
+    await page.addScriptTag({url: url + 'scripts/deploy/apda-site-pjax.js'});
+    await expect(page.locator('nav a')).toBeVisible();
+    await expect(page.locator('.apda-jump summary')).toBeHidden();
+    const article = await page.locator('#main').elementHandle();
+    await page.locator('nav a').click();
+    await page.locator('.apda-jump summary').click();
+    expect(await article.evaluate(el => el.isConnected)).toBe(true);
+    await expect(page.locator('.apda-jump a')).toHaveAttribute('href', '#chapter');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.apda-jump a')).toBeHidden();
+    await page.goBack();
+    await expect(page.locator('.apda-jump summary')).toBeHidden();
+    await page.goForward();
+    await expect(page.locator('.apda-jump summary')).toBeVisible();
 }
