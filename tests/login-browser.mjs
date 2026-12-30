@@ -44,6 +44,7 @@ export async function testLogin(playground) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
         await page.click('#loginform .wp-hide-pw');
         await expect(page.locator('#user_pass')).toHaveAttribute('type', 'text');
+        await expect(page.locator('#nav')).toHaveCSS('color', 'rgb(188, 197, 208)');
         await expect(page.locator('#nav a').last()).toHaveCSS('color', 'rgb(150, 203, 255)');
         await page.click('#nav a[href*="lostpassword"]');
         await expect(page.locator('#lostpasswordform')).toBeVisible();

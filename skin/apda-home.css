@@ -38,6 +38,14 @@ html[data-darkmode="dark"] body.apda-front {
     --apda-ink: var(--text);
     color-scheme: dark;
 }
+/* Keep the site's global night table rules from reversing the gray stripes. */
+html[data-darkmode="dark"] .apda-front :is(#apda-home, #apda-calc) table thead th,
+html[data-darkmode="dark"] .apda-front :is(#apda-home, #apda-calc) table tbody tr:nth-child(even) {
+    background-color: var(--paper) !important;
+}
+html[data-darkmode="dark"] .apda-front :is(#apda-home, #apda-calc) table tbody tr:nth-child(odd) {
+    background-color: var(--row-grey) !important;
+}
 .apda-front *, .apda-front *::before, .apda-front *::after { box-sizing: border-box; }
 .apda-front #masthead { margin: 0; padding: 0; position: relative; z-index: 10; }
 .apda-front .home-skip { position: absolute; left: 8px; top: -200px; color: var(--link); background: var(--paper); padding: 10px; }
