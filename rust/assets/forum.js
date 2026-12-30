@@ -8,16 +8,6 @@
 
   // Unified APDA top nav, mobile drawer, and dark/light theme sync live in /forum/assets/apda-nav.js.
   document.addEventListener('DOMContentLoaded', () => {
-    // Classic Asgaros mobile forum sub-menu toggle
-    const forumMenuBtn = document.getElementById('forum-navigation-mobile-btn');
-    const forumNav = document.getElementById('forum-navigation');
-    if (forumMenuBtn && forumNav) {
-      forumMenuBtn.addEventListener('click', () => {
-        const open = forumNav.classList.toggle('is-open');
-        forumMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      });
-    }
-
     document.addEventListener('click', (e) => {
       document.querySelectorAll('.af-react-picker[open], .af-page-jump[open]').forEach((menu) => {
         if (!menu.contains(e.target)) menu.open = false;
