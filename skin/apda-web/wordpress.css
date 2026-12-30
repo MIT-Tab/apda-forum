@@ -108,7 +108,7 @@ body.wp-theme-bloghash:not(.apda-front) {
 #page #main h3 { font-size: 21px; }
 #page #main h4 { font-size: 18px; }
 #page #main :is(h5,h6) { font-size: 16px; }
-#page :is(#main, #colophon, .page-header) a:not(.button,.bloghash-btn,.wp-element-button,.wp-block-button__link,.entry-image-link) {
+#page :is(#main, #colophon, .page-header) a:not(.button,.bloghash-btn,.wp-element-button,.wp-block-button__link,.wp-block-file__button,.entry-image-link) {
   color: var(--blue);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
@@ -211,7 +211,25 @@ body.apda-reading #main .entry-content :is(img, iframe, video) { max-width: 100%
 body.apda-reading #page #content :is(table, tr, td, th) { border-color: var(--line); border-radius: 0; }
 body.apda-reading #page #content tr:nth-child(odd) > :is(th,td) { background: var(--row) !important; color: var(--ink) !important; }
 body.apda-reading #page #content tr:nth-child(even) > :is(th,td) { background: var(--apda-surface) !important; color: var(--ink) !important; }
-body.apda-reading #page #content a:not(.button,.wp-block-button__link) { color: var(--blue); }
+body.apda-reading #page #content a:not(.button,.wp-block-button__link,.wp-element-button,.wp-block-file__button) { color: var(--blue); }
+/* A file block has a text link and a separate, filled download control. */
+body.wp-theme-bloghash #page #main a.wp-block-file__button {
+  background: #025fb0;
+  color: white !important;
+  border-radius: 3px;
+  display: inline-block;
+  font: 600 15px/1.4 "PT Sans", Arial, sans-serif;
+  padding: 8px 14px;
+  text-decoration: none;
+}
+body.wp-theme-bloghash #page #main a.wp-block-file__button:is(:hover,:focus-visible) {
+  opacity: 1;
+  text-decoration: underline;
+}
+html[data-darkmode="dark"] body.wp-theme-bloghash #page .asgarosforum-widget a.highlight-admin {
+  color: #ff8989 !important;
+}
+body.apda-reading-post #page #main time.entry-date.updated { color: var(--muted); }
 body.apda-reading #page #content :is(.entry-content, .post-entry) :is(h2,h3,h4) { margin-block: 1.3em .6em; }
 body.apda-reading-post #content article:has(.apda-credits) :is(.entry-meta,.post-category,.post-thumb),
 body.apda-reading-post #primary:has(.apda-credits) .author-box { display: none; }
@@ -246,7 +264,7 @@ body.apda-reading-contacts #page #content .wp-block-table td {
 }
 body.apda-reading-contacts #page #content .wp-block-table td:first-child { width: 30%; }
 body.apda-reading-contacts #page #content .wp-block-table a { overflow-wrap: anywhere; }
-body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles) {
+body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles,.apda-mou) {
   color: var(--ink) !important;
   font: inherit !important;
   margin: 0 !important;
@@ -409,12 +427,16 @@ body.apda-reading-post #page #content article:has(.apda-credits) .entry-header {
 
 /* A handful of imported documents still set their 2024 blues inline. Leave
    block colors, forms and campaign graphics elsewhere alone. */
-body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles) :is(h1,h2,h3,h4) {
+body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles,.apda-mou) :is(h1,h2,h3,h4) {
   color: var(--heading) !important;
   border-color: var(--line) !important;
 }
-body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles) :is(a,summary,[style*="#2f7fd0"]:not(h1,h2,h3,h4)) {
+body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles,.apda-mou) :is(a,summary,[style*="#2f7fd0"]:not(h1,h2,h3,h4)) {
   color: var(--blue) !important;
+}
+body.apda-reading #page #content :is(.apda-about,.apda-bylaws) :is(nav,p)[style*="background:rgba(47,127,208"] {
+  background: var(--notice) !important;
+  border-color: var(--line) !important;
 }
 body.apda-reading #page #content .apda-board > div:last-child:has(a[href^="mailto:"]) {
   border-color: var(--line) !important;

@@ -14,6 +14,17 @@ export async function testCalculator() {
         expect(response.status()).toBe(200);
         await expect(page.locator('.apda-unified-nav')).toHaveCount(1);
         await expect(page.locator('#point-value')).toHaveText('18');
+        // Match the deployed site's table overrides when running in Playground.
+        const backdrop = await page.addStyleTag({content: `
+            html[data-darkmode="dark"] table tbody tr:nth-child(odd) { background-color: #19212c !important; }
+            html[data-darkmode="dark"] table tbody tr:nth-child(even) { background-color: #202b38 !important; }
+        `});
+        const teamRows = page.locator('.calc-tables table').first().locator('tbody tr');
+        await page.evaluate(() => document.documentElement.dataset.darkmode = 'dark');
+        await expect(teamRows.nth(0)).toHaveCSS('background-color', 'rgb(38, 38, 38)');
+        await expect(teamRows.nth(1)).toHaveCSS('background-color', 'rgb(25, 25, 25)');
+        await page.evaluate(() => document.documentElement.dataset.darkmode = 'light');
+        await backdrop.evaluate(node => node.remove());
         const input = page.locator('#team-count');
         const rows = type => page.locator('[data-points=' + type + '] tbody tr:visible td');
         const last = page.locator('#calc-brackets tbody td:first-child b');
