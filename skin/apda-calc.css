@@ -8,11 +8,12 @@
     color: var(--text);
     font-variant-numeric: tabular-nums;
     --shade: #eff5fb;
+    --stripe: #f6f9fd;
     --error: #9d3924;
 }
-[data-darkmode="dark"] #apda-calc { --shade: #213347; --error: #ffb19b; }
+[data-darkmode="dark"] #apda-calc { --shade: #213347; --stripe: #1f242a; --error: #ffb19b; }
 #apda-calc [hidden] { display: none !important; }
-#apda-calc :is(h1,h2,caption,p,table,form,label,input,select,button,th,td) {
+#apda-calc :is(h1,h2,caption,p,table,thead,tbody,form,label,input,select,button,th,td) {
     font: inherit;
     letter-spacing: normal;
     text-transform: none;
@@ -74,20 +75,21 @@
 #apda-calc .calc-tables { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 5%; }
 #apda-calc table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 #apda-calc caption { padding-bottom: 10px; }
-#apda-calc :is(th,td) { padding: 7px 12px; border-bottom: 1px solid var(--divider); }
-#apda-calc thead th { font-weight: 700; background: var(--shade); color: var(--title); border-top: 2px solid var(--link); }
+/* The same table as Standings: pale header, blue labels, striped rows. */
+#apda-calc :is(th,td) { padding: 8px 12px; }
+#apda-calc thead th { font-weight: 700; background: var(--shade); color: var(--link); }
 #apda-calc .calc-tables tr > :last-child { text-align: right; width: 37%; }
 #apda-calc .calc-tables tbody tr:first-child { font-weight: 700; color: var(--title); }
-#apda-calc tbody tr:hover { background: var(--hover); }
-/* The site's dark theme sets stripes and borders on every table with !important. */
-[data-darkmode="dark"] #apda-calc :is(th,td) { border-color: var(--divider) !important; }
-[data-darkmode="dark"] #apda-calc thead th { background: var(--shade) !important; border-top-color: var(--link) !important; }
+#apda-calc tbody tr:nth-child(even) { background: var(--stripe); }
+#apda-calc tbody tr:hover { background: var(--shade); }
+/* The site's dark theme colors every table with !important. */
+[data-darkmode="dark"] #apda-calc thead th { background: var(--shade) !important; }
 [data-darkmode="dark"] #apda-calc tbody tr { background: none !important; }
-[data-darkmode="dark"] #apda-calc tbody tr:hover { background: var(--hover) !important; }
+[data-darkmode="dark"] #apda-calc tbody tr:nth-child(even) { background: var(--stripe) !important; }
+[data-darkmode="dark"] #apda-calc tbody tr:hover { background: var(--shade) !important; }
 #apda-calc #calc-brackets { margin-top: 26px; }
 #apda-calc #calc-brackets p { margin: 6px 0 12px; }
 #apda-calc #calc-brackets :is(th,td) { text-align: center; }
-#apda-calc #calc-brackets td + td { border-left: 1px solid var(--divider); }
 #apda-calc #calc-brackets td span { color: var(--secondary); }
 #apda-calc #calc-brackets td b { display: inline-block; min-width: 3em; text-align: right; color: var(--title); }
 #apda-calc .calc-note { margin-top: 22px; }
