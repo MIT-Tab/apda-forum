@@ -246,7 +246,7 @@ body.apda-reading-contacts #page #content .wp-block-table td {
 }
 body.apda-reading-contacts #page #content .wp-block-table td:first-child { width: 30%; }
 body.apda-reading-contacts #page #content .wp-block-table a { overflow-wrap: anywhere; }
-body.apda-reading #page #content :is(.apda-rulebook,.apda-board) {
+body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles) {
   color: var(--ink) !important;
   font: inherit !important;
   margin: 0 !important;
@@ -406,3 +406,18 @@ body.apda-reading #page #masthead .page-header .bloghash-breadcrumbs { display: 
 #main .apda-board > div > div > p + p > span { display: block; font-size: 15px; }
 #main .apda-board p a { color: var(--blue) !important; }
 body.apda-reading-post #page #content article:has(.apda-credits) .entry-header { margin: 0; padding: 0; }
+
+/* A handful of imported documents still set their 2024 blues inline. Leave
+   block colors, forms and campaign graphics elsewhere alone. */
+body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles) :is(h1,h2,h3,h4) {
+  color: var(--heading) !important;
+  border-color: var(--line) !important;
+}
+body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles) :is(a,summary,[style*="#2f7fd0"]:not(h1,h2,h3,h4)) {
+  color: var(--blue) !important;
+}
+body.apda-reading #page #content .apda-board > div:last-child:has(a[href^="mailto:"]) {
+  border-color: var(--line) !important;
+  background: var(--notice) !important;
+  border-radius: 0 !important;
+}

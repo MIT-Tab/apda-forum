@@ -117,7 +117,11 @@ function reading_page(): string {
     if (is_singular('post') && in_category('nm-guides', get_queried_object_id())) {
         return 'post';
     }
-    foreach (['official-apda-rulebook', 'for-novices', 'history', 'committees', 'contacts', 'meet-the-board'] as $slug) {
+    foreach ([
+        'official-apda-rulebook', 'for-novices', 'history', 'committees', 'contacts', 'meet-the-board',
+        'about', 'by-laws', 'guide-to-apda', 'plain-language-bylaws-guide', 'articles-of-incorporation',
+        'memorandum-of-understanding-with-cusid',
+    ] as $slug) {
         if (is_page($slug)) {
             return $slug;
         }
@@ -178,9 +182,8 @@ add_filter('login_headertext', static function ($title) {
 // The unified header replaces the theme's menu. BlogHash's hamburger handler
 // expects that removed menu when a viewport crosses its mobile breakpoint.
 add_action('wp_enqueue_scripts', static function () {
-    global $asgarosforum;
-    if (class_exists('ApdaBrandChrome') && get_template() === 'bloghash' && !is_customize_preview()
-        && (reading_page() || !empty($asgarosforum->executePlugin) || is_page('newspaper-clippings'))) {
+    if (get_template() === 'bloghash' && !is_customize_preview()
+        && has_action('bloghash_header', ['ApdaBrandChrome', 'render_unified_header']) !== false) {
         wp_dequeue_script('bloghash');
     }
 }, 1001);
