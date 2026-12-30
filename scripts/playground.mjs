@@ -37,6 +37,8 @@ try {
             await testHomepage(server.playground);
             const { testLogin } = await import('../tests/login-browser.mjs');
             await testLogin(server.playground);
+            const { testCalculator } = await import('../tests/calculator-browser.mjs');
+            await testCalculator();
         }
     } else {
         const result = await server.playground.run({ code: "<?php require '/wordpress/wp-load.php'; echo get_option('asgarosforum_options')['location'];" });

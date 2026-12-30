@@ -82,6 +82,7 @@ require 'includes/forum-widgets.php';
 require 'integrations/integration-results.php';
 require 'integrations/integration-account-login.php';
 require 'integrations/integration-homepage.php';
+require 'integrations/integration-calculator.php';
 
 add_action('plugins_loaded', function() {
     if (defined('myCRED_VERSION') || class_exists('myCRED_Core') || function_exists('mycred')) {

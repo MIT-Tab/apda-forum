@@ -1,0 +1,119 @@
+/* Use the same header, colors and type as the APDAWeb homepage. */
+#apda-calc {
+    flex: 1;
+    width: min(92%, 900px);
+    margin: 0 auto;
+    padding: 32px 0 45px;
+    font: 400 16px/1.4 "PT Sans", Arial, sans-serif;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    --shade: #eff5fb;
+    --error: #9d3924;
+}
+[data-darkmode="dark"] #apda-calc { --shade: #213347; --error: #ffb19b; }
+#apda-calc [hidden] { display: none !important; }
+#apda-calc :is(h1,h2,caption,p,table,form,label,input,select,button,th,td) {
+    font: inherit;
+    letter-spacing: normal;
+    text-transform: none;
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    border: 0;
+    box-shadow: none;
+}
+#apda-calc :is(h1,h2,caption), #apda-calc .calc-value strong {
+    font: 700 21px/1.3 "Roboto Slab", Georgia, serif;
+    color: var(--title);
+}
+#apda-calc h1 { font-size: clamp(25px, 3vw, 32px); color: var(--link); }
+#apda-calc a { color: var(--link); text-underline-offset: 3px; text-decoration: none; }
+#apda-calc a:hover, #apda-calc .calc-note a { text-decoration: underline; }
+#apda-calc :is(input,select,button,a):focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+#apda-calc .calc-heading, #apda-calc .calc-value {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+}
+#apda-calc .calc-heading { padding-bottom: 15px; border-bottom: 1px solid var(--dotted); }
+#apda-calc .calc-fields { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: end; margin-top: 17px; }
+#apda-calc label { display: block; font-weight: 700; margin: 0 0 6px; color: var(--title); }
+#apda-calc :is(button,input,select) {
+    appearance: auto;
+    height: 44px;
+    min-height: 0;
+    min-width: 0;
+    padding: 0 12px;
+    border: 1px solid var(--secondary);
+    background: var(--paper);
+    border-radius: 3px;
+    font-size: 17px;
+    color: var(--title);
+}
+#apda-calc button, #apda-calc select { width: auto; cursor: pointer; touch-action: manipulation; }
+#apda-calc button { padding: 0 18px; color: var(--link); font-weight: 700; }
+#apda-calc .calc-step { display: flex; }
+#apda-calc .calc-step input { width: 91px; text-align: center; font-size: 21px; font-weight: 700; }
+#apda-calc .calc-step button { width: 46px; font-size: 23px; padding: 0; text-align: center; font-weight: 400; }
+#apda-calc .calc-step :first-child { border-right: 0; border-radius: 3px 0 0 3px; }
+#apda-calc .calc-step :last-child { border-left: 0; border-radius: 0 3px 3px 0; }
+#apda-calc .calc-step:has(button:not([hidden])) input { border-radius: 0; }
+#apda-calc button:hover { background: var(--shade); }
+#apda-calc button:disabled { cursor: default; color: var(--secondary); }
+#apda-calc #count-error { color: var(--error); font-weight: 700; margin-top: 8px; }
+#apda-calc [aria-invalid="true"] { border-color: var(--error); }
+#apda-calc :is(#count-help,.calc-note,#calc-brackets p,#calc-next) { font-size: 15.5px; color: var(--secondary); }
+#apda-calc #count-help { margin-top: 9px; }
+#apda-calc .calc-value { margin: 19px 0 24px; padding: 11px 0; border-block: 1px solid var(--dotted); }
+#apda-calc .calc-value:not(:has(strong:not([hidden]))) { display: none; }
+#apda-calc #point-value { color: var(--link); padding-left: 8px; }
+#apda-calc .calc-tables { display: grid; grid-template-columns: 1fr 1fr; align-items: start; gap: 5%; }
+#apda-calc table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+#apda-calc caption { padding-bottom: 10px; }
+#apda-calc :is(th,td) { padding: 7px 12px; border-bottom: 1px solid var(--divider); }
+#apda-calc thead th { font-weight: 700; background: var(--shade); color: var(--title); border-top: 2px solid var(--link); }
+#apda-calc .calc-tables tr > :last-child { text-align: right; width: 37%; }
+#apda-calc .calc-tables tbody tr:first-child { font-weight: 700; color: var(--title); }
+#apda-calc tbody tr:hover { background: var(--hover); }
+/* The site's dark theme sets stripes and borders on every table with !important. */
+[data-darkmode="dark"] #apda-calc :is(th,td) { border-color: var(--divider) !important; }
+[data-darkmode="dark"] #apda-calc thead th { background: var(--shade) !important; border-top-color: var(--link) !important; }
+[data-darkmode="dark"] #apda-calc tbody tr { background: none !important; }
+[data-darkmode="dark"] #apda-calc tbody tr:hover { background: var(--hover) !important; }
+#apda-calc #calc-brackets { margin-top: 26px; }
+#apda-calc #calc-brackets p { margin: 6px 0 12px; }
+#apda-calc #calc-brackets :is(th,td) { text-align: center; }
+#apda-calc #calc-brackets td + td { border-left: 1px solid var(--divider); }
+#apda-calc #calc-brackets td span { color: var(--secondary); }
+#apda-calc #calc-brackets td b { display: inline-block; min-width: 3em; text-align: right; color: var(--title); }
+#apda-calc .calc-note { margin-top: 22px; }
+@media (max-width: 640px) {
+    #apda-calc { padding: 21px 0 30px; }
+    #apda-calc .calc-heading { padding-bottom: 12px; }
+    #apda-calc .calc-heading a { font-size: 15px; }
+    #apda-calc .calc-fields { margin-top: 13px; gap: 13px; }
+    #apda-calc .calc-fields > div:last-of-type { flex: 1; }
+    #apda-calc .calc-step input { width: clamp(63px,21vw,91px); padding-inline: 3px; }
+    #apda-calc select { width: 100%; padding-inline: 7px; }
+    #apda-calc :is(#count-help,.calc-note,#calc-brackets p,#calc-next) { font-size: 14.5px; }
+    #apda-calc .calc-value { margin: 14px 0 17px; padding: 9px 0; }
+    #apda-calc :is(h2,.calc-value strong) { font-size: 19px; }
+    #apda-calc .calc-tables { gap: 14px; }
+    #apda-calc caption { font-size: clamp(14px,4.12vw,19px); min-height: 32px; }
+    #apda-calc :is(th,td) { padding: 6px 7px; }
+    #apda-calc #calc-brackets :is(th,td) { padding: 6px 1px; font-size: 14px; }
+    #apda-calc #calc-brackets td b { display: block; text-align: center; font-size: 16px; }
+}
+@media (max-width: 374px) {
+    #apda-calc .calc-fields { gap: 9px; }
+    #apda-calc .calc-heading { column-gap: 7px; }
+    #apda-calc h1 { font-size: 23px; }
+    #apda-calc :is(select,.calc-heading a) { font-size: 15px; }
+    #apda-calc .calc-tables { gap: 10px; }
+    #apda-calc .calc-tables th, #apda-calc .calc-tables td { padding-inline: 4px; }
+    #apda-calc .calc-tables caption { font-size: clamp(13px,4.1vw,15px); }
+}

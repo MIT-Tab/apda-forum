@@ -23,6 +23,7 @@ $resources = [
     ['Schedule', SCHEDULE],
     ['MIT-TAB', 'https://nu-tab.com/'],
     ['Speaker scale', 'https://docs.google.com/document/d/1yptW79G1oL9mNDhCPcuZf0zwibPtz05-Xg6qjGjC9FU/edit'],
+    ['Point calculator', \APDA\Calculator\url()],
     ['Rulebook', home_url('/about/official-apda-rulebook/')],
     ['Bylaws', home_url('/about/by-laws/')],
     ['Motion wording guide', 'https://docs.google.com/document/d/1NDDpfFhQ90fU0hde_u3CmwyVTz8okVcLM9fJMU75hgQ/edit?usp=sharing'],
@@ -115,16 +116,4 @@ $stories = [
         </div>
     </div>
 </main>
-<footer class="home-footer">
-    <div class="home-width">
-        <span>© <?php echo esc_html(wp_date('Y')); ?> American Parliamentary Debate Association</span>
-        <nav aria-label="League directory">
-            <a href="<?php echo esc_url(home_url('/about/contacts/')); ?>">Contact APDA</a>
-            <a href="<?php echo esc_url(home_url('/about/meet-the-board/')); ?>">Executive Board</a>
-            <a href="<?php echo esc_url(home_url('/history/')); ?>">History</a>
-        </nav>
-    </div>
-</footer>
-<?php wp_footer(); ?>
-</body>
-</html>
+<?php require dirname(__DIR__) . '/league-footer.php'; ?>

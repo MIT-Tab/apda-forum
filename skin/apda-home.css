@@ -180,6 +180,7 @@ html[data-darkmode="dark"] body.apda-front {
 #apda-home .tail { justify-content: space-between; margin-top: 6px; }
 #apda-home #resources nav { display: grid; grid-template-columns: max-content 1fr; gap: 0 clamp(15px,3vw,36px); }
 #apda-home #resources a { padding: 6px 0; border-bottom: 1px dotted var(--dotted); }
+#apda-home #resources a:last-child:nth-child(odd) { grid-column: 1 / -1; }
 #apda-home #resources a:nth-child(-n+2) { padding-top: 0; }
 #apda-home .season h2 { margin-bottom: 7px; }
 .apda-front .home-footer { background: #202020; color: #eee; font-size: 14px; }

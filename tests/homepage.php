@@ -151,6 +151,7 @@ forum_assert(substr_count($homepage, 'ul data-date=') === 1 && substr_count($hom
 forum_assert(str_contains($homepage, 'href="https://example.org/invite" aria-label="Invitation for Sample Invitational"'), 'Link invitations to their events');
 forum_assert(str_contains($homepage, 'href="https://results.apda.online/core/tournaments/123" aria-label="Full results for Example Open"') && str_contains($homepage, 'href="https://example.org/open" aria-label="Invitation for Example Open"'), 'Render tournament and invite as distinct links');
 forum_assert(str_contains($homepage, 'href="https://results.apda.online/core/tournaments/124" aria-label="Full results for Results only"'), 'Keep results without an invite');
+forum_assert(str_contains($homepage, 'href="' . esc_url(APDA\Calculator\url()) . '">Point calculator</a>') && !str_contains($homepage, 'apda-calc.js'), 'Link from Resources without loading the calculator on the homepage');
 forum_assert(str_contains($homepage, 'Motion wording guide') && !str_contains($homepage, '>Judging guide</a>'), 'Offer the current motion guide');
 forum_assert(str_contains($homepage, 'Download calendar') && str_contains($homepage, APDA\Homepage\SCHEDULE . 'apda.ics'), 'Make the full calendar available without JavaScript');
 forum_assert(substr_count($homepage, 'https://calendar.google.com/calendar/render?') === 4 && str_contains($homepage, "dates=$today%2F$tomorrow"), 'Allow saving individual events including league meetings');
