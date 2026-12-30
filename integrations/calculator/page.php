@@ -30,11 +30,11 @@ $titles = ['team' => 'Team of the Year', 'speaker' => 'Speaker of the Year'];
 <main id="apda-calc" data-scale="<?php echo esc_attr(wp_json_encode($scale)); ?>">
     <div class="calc-heading">
         <h1>Point calculator</h1>
-        <a href="https://results.apda.online/">Standings »</a>
+        <a href="https://results.apda.online/">Standings ›</a>
     </div>
     <form method="get" action="<?php echo esc_url(url()); ?>">
         <div class="calc-fields">
-            <div>
+            <div class="calc-input">
                 <label for="team-count">Teams</label>
                 <div class="calc-step">
                     <button type="button" data-step="-1" aria-label="One fewer team" hidden>−</button>
@@ -44,27 +44,21 @@ $titles = ['team' => 'Team of the Year', 'speaker' => 'Speaker of the Year'];
                     <button type="button" data-step="1" aria-label="One more team" hidden>+</button>
                 </div>
             </div>
-            <div>
-                <label for="school-count">Schools</label>
-                <select id="school-count" name="schools">
-                    <option value="5"<?php selected(!$four); ?>>5 or more</option>
-                    <option value="4"<?php selected($four); ?>>4 schools</option>
-                </select>
+            <div class="calc-value" aria-live="polite" aria-atomic="true">
+                <strong<?php if (!$size) echo ' hidden'; ?>><span id="point-value"><?php echo esc_html($awards['team'][0]); ?></span> points</strong>
+                <span id="calc-next"<?php if (!$size) echo ' hidden'; ?>>
+                    <?php if ($size && $size < 8) : ?>Fewer than 8 teams earn no points.<?php elseif ($four) : ?>Four schools cap the value at 8 points.<?php endif; ?>
+                </span>
             </div>
-            <button class="calc-submit" type="submit">Calculate</button>
         </div>
         <p id="count-error" role="alert"<?php if ($size) echo ' hidden'; ?>>Enter a whole number from 1 to 9,999.</p>
         <p id="count-help">Count teams that debated in more than half the preliminary rounds.</p>
+        <label class="school-limit"><input type="checkbox" id="school-count" name="schools" value="4"<?php checked($four); ?>> Only four schools competed</label>
+        <button class="calc-submit" type="submit">Calculate</button>
     </form>
-    <div class="calc-value" aria-live="polite" aria-atomic="true">
-        <strong<?php if (!$size) echo ' hidden'; ?>>Tournament value <span id="point-value"><?php echo esc_html($awards['team'][0]); ?></span> points</strong>
-        <span id="calc-next"<?php if (!$size) echo ' hidden'; ?>>
-            <?php if ($size && $size < 8) : ?>Fewer than 8 teams earn no points.<?php elseif ($four) : ?>The four-school limit applies.<?php endif; ?>
-        </span>
-    </div>
     <div class="calc-tables"<?php if (!$awards['team'][0]) echo ' hidden'; ?>>
         <?php foreach ($places as $kind => $labels) : ?>
-            <table data-points="<?php echo esc_attr($kind); ?>">
+            <table class="lines" data-points="<?php echo esc_attr($kind); ?>">
                 <caption><?php echo esc_html($titles[$kind]); ?></caption>
                 <thead><tr><th scope="col"><?php echo $kind === 'team' ? 'Finish' : 'Place'; ?></th><th scope="col">Points</th></tr></thead>
                 <tbody>
@@ -81,7 +75,7 @@ $titles = ['team' => 'Team of the Year', 'speaker' => 'Speaker of the Year'];
     <section id="calc-brackets" aria-labelledby="bracket-heading" hidden>
         <h2 id="bracket-heading">Projected brackets</h2>
         <p>Estimated teams at each win–loss record after each round. Pairings and byes can change the counts.</p>
-        <table aria-labelledby="bracket-heading">
+        <table class="lines" aria-labelledby="bracket-heading">
             <thead><tr>
                 <?php for ($round = 5; $round > 0; --$round) : ?>
                     <th scope="col">Round <?php echo $round; ?></th>

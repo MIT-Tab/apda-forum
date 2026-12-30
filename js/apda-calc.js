@@ -69,7 +69,7 @@
 
     function render(save = true) {
         const count = /^[0-9]{1,4}$/.test(field.value) ? Number(field.value) : 0;
-        const four = schools.value === '4';
+        const four = schools.checked;
         field.setAttribute('aria-invalid', String(!count));
         error.hidden = !!count;
         steps[0].disabled = count <= 1;
@@ -77,14 +77,17 @@
         value.parentElement.hidden = next.hidden = !count;
         brackets.hidden = !count;
         root.querySelector('.calc-tables').hidden = count < 8;
-        if (!count) return;
+        if (!count) {
+            for (const row of root.querySelectorAll('[data-points] tbody tr')) row.hidden = true;
+            return;
+        }
 
         const limit = four ? Math.min(count, 8) : count;
         const band = scale.filter(b => b.minimum <= limit).pop();
         const upcoming = scale.find(b => b.minimum > limit);
         value.textContent = band.team[0];
         if (count < 8) next.textContent = 'Fewer than 8 teams earn no points.';
-        else if (four) next.textContent = 'The four-school limit applies.';
+        else if (four) next.textContent = 'Four schools cap the value at 8 points.';
         else if (upcoming) next.textContent = upcoming.team[0] + ' points at ' + upcoming.minimum + ' teams';
         else next.textContent = 'Maximum value at 80 or more teams.';
 
@@ -115,6 +118,11 @@
         else field.blur();
     });
     field.addEventListener('input', () => render());
+    field.addEventListener('keydown', e => {
+        if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+        e.preventDefault();
+        steps[e.key === 'ArrowUp' ? 1 : 0].click();
+    });
     schools.addEventListener('change', () => render());
     render(false);
 })();

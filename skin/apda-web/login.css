@@ -1,27 +1,29 @@
 /* The login screen runs outside the WordPress theme. */
 body.login {
-  --paper: #fff;
+  --paper: #f1f1f1;
   --banner: #eaf3fc;
-  --title: #0b335e;
+  --title: #212529;
   --text: #19283a;
-  --link: #003f9a;
+  --link: #396b94;
   --rule: #9db2ca;
   --muted: #475973;
-  --action: #154377;
+  --action: #025fb0;
   background: var(--paper);
   color: var(--text);
-  font: 16px/1.42 "PT Sans", Arial, sans-serif;
+  font: 15px/1.5 system-ui, sans-serif;
+  --login-card: white;
 }
 html[data-darkmode="dark"] body.login {
   color-scheme: dark;
+  --login-card: #191919;
   --paper: #101112;
   --banner: #192129;
   --title: #edf3ff;
   --text: #f3f6ff;
-  --link: #a3ccff;
+  --link: #96cbff;
   --rule: #687787;
   --muted: #bcc5d0;
-  --action: #21548a;
+  --action: #025fb0;
 }
 
 /* Core login styles target every form, including the two menu searches. */
@@ -33,21 +35,21 @@ body.login :is(.apda-desktop-search, .apda-dr-search) {
 }
 body.login #login {
   /* CAPTCHA 4WP sets both width and min-width to 350px with !important. */
-  width: min(410px, 90%) !important;
+  width: min(394px, 90%) !important;
   min-width: 0 !important;
   margin: 0 auto;
-  padding: clamp(28px, 6vh, 68px) 0 36px;
+  padding: clamp(18px, 3vh, 36px) 0 36px;
 }
 body.login #login h1 a {
   display: block;
   text-align: left;
   width: auto;
   height: auto;
-  margin: 0 0 22px;
-  padding: 0 0 12px;
+  margin: 0;
+  padding: 16px 0 8px;
   background: none;
-  border-bottom: 3px solid var(--action);
-  font: 700 38px/1.1 "PT Sans Narrow", Arial, sans-serif;
+  border: 0;
+  font: 600 21px/1.35 system-ui, sans-serif;
   text-indent: 0;
   text-decoration: none;
   color: var(--title);
@@ -137,4 +139,34 @@ body.login #login form {
   outline: 2px solid var(--link);
   outline-offset: 2px;
   box-shadow: none;
+}
+
+/* Keep WordPress's native form, validation and OAuth fields. The picture is
+   decorative and only belongs on full account screens. */
+body.login #login > h1 {
+  margin: 0;
+  background: var(--login-card);
+  padding: 0 20px;
+}
+body.login #login > h1::before {
+  content: "";
+  display: block;
+  aspect-ratio: 2.12;
+  margin-inline: -20px;
+  background: url(home/team.webp) center 26% / cover no-repeat;
+}
+body.login #login form {
+  background: var(--login-card);
+  padding: 13px 20px 20px;
+  box-sizing: border-box;
+}
+body.login #login .notice { margin: 0; }
+body.login #login .input { background: var(--paper); }
+#login #loginform .forgetmenot { float: left; margin: 11px 0; }
+#login #loginform p.submit { float: right; }
+#login #loginform .button-primary { padding-inline: 15px; font: 600 15px system-ui, sans-serif; }
+#login #loginform::after { content: ""; display: block; clear: both; }
+@media (max-width: 370px) {
+  body.login #login form { padding-inline: 12px; }
+  #login #loginform .button-primary { padding-inline: 11px; }
 }

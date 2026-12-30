@@ -176,7 +176,7 @@ APDA\Homepage\render_results([
     ['name' => 'Earlier host', 'tournament' => 'https://results.apda.online/core/tournaments/1266'],
 ]);
 $recap = ob_get_clean();
-forum_assert(str_contains($recap, 'George Washington wins at Columbia') && str_contains($recap, 'December 4–5, 2026'), 'Match results to the full weekend by URL');
+forum_assert(str_contains($recap, 'Sam Lee and Emily Park win Columbia') && str_contains($recap, 'December 4–5, 2026'), 'Match results to the full weekend by URL');
 forum_assert(str_contains($recap, 'Earlier host') && !str_contains(explode('<div class="earlier">', $recap)[1], 'tournaments/1267'), 'Do not repeat the featured tab in the archive');
 forum_assert(str_contains($recap, '/core/debaters/104') && str_contains($recap, '/core/teams/101'), 'Keep team and speaker links');
 forum_assert(substr_count($recap, '>2T.</strong>') === 2 && !str_contains($recap, 'followed by'), 'Never invent an order for a tie');
@@ -186,7 +186,7 @@ $podium[2]['place'] = '3';
 ob_start();
 APDA\Homepage\render_speakers($podium);
 $sentence = ob_get_clean();
-forum_assert(str_contains($sentence, 'was top speaker, followed by') && str_contains($sentence, 'André Rivera'), 'Report a complete untied result in order');
+forum_assert(str_contains($sentence, 'was top speaker.') && str_contains($sentence, 'More speaker results') && str_contains($sentence, 'André Rivera'), 'Report a complete untied result in order');
 forum_assert(!str_contains(APDA\Homepage\result_link(['url' => 'https://example.org', 'name' => '<b>Name</b>']), '<b>'), 'Escape names in result links');
 delete_transient('apda_recent_results_embed_v2');
 wp_cache_delete('apda_recent_results_embed_v2', 'apda');

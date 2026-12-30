@@ -32,7 +32,7 @@ export async function testLogin(playground) {
         await expect(nav).toHaveCSS('background-color', 'rgb(2, 95, 176)');
         await expect(nav.locator('.apda-pillar-link')).toHaveCount(3);
         await expect(nav.locator('.apda-pillar-link').first()).toHaveCSS('height', '44px');
-        await expect(page.locator('#login h1 a')).toHaveCSS('font-family', /PT Sans Narrow/);
+        await expect(page.locator('#login h1 a')).toHaveText('Sign in to APDA');
         await expect(page.locator('#loginform input[name=redirect_to]')).toHaveValue(destination);
         await expect(page.locator('#login h1 a')).toHaveAttribute('href', 'https://results.apda.online/');
         await expect(page.locator('.apda-hdr-auth, .apda-dr-auth')).toHaveCount(0);
@@ -44,7 +44,7 @@ export async function testLogin(playground) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
         await page.click('#loginform .wp-hide-pw');
         await expect(page.locator('#user_pass')).toHaveAttribute('type', 'text');
-        await expect(page.locator('#nav a').last()).toHaveCSS('color', 'rgb(163, 204, 255)');
+        await expect(page.locator('#nav a').last()).toHaveCSS('color', 'rgb(150, 203, 255)');
         await page.click('#nav a[href*="lostpassword"]');
         await expect(page.locator('#lostpasswordform')).toBeVisible();
         await page.addStyleTag(captchaStyles);
@@ -54,7 +54,7 @@ export async function testLogin(playground) {
         await page.setViewportSize({width: 1280, height: 850});
         await page.goto(login);
         await page.addStyleTag(captchaStyles);
-        await expect(page.locator('#login')).toHaveCSS('width', '410px');
+        await expect(page.locator('#login')).toHaveCSS('width', '394px');
         await expect(nav).toHaveCSS('background-color', 'rgb(2, 95, 176)');
         // WordPress schedules autofocus after load and can interrupt a password fill.
         await page.locator('#user_login:focus, #user_pass:focus').waitFor();

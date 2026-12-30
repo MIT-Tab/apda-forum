@@ -35,14 +35,15 @@ export async function testCalculator() {
         await input.fill('72');
         await expect(rows('team')).toHaveText(['19', '15', '8.25', '3.5', '0.75']);
         await expect(rows('speaker')).toHaveText(['19', '16.5', '14', '11.5', '9', '6.5', '4', '1.5']);
-        await page.selectOption('#school-count', '4');
+        await page.getByRole('checkbox', {name: 'Only four schools competed'}).check();
         await expect(rows('team')).toHaveText(['8', '4']);
         await expect(rows('speaker')).toHaveText(['8', '5.5', '3', '0.5']);
         expect(new URL(page.url()).searchParams.get('teams')).toBe('72');
         await page.reload();
         await expect(input).toHaveValue('72');
-        await expect(page.locator('#school-count')).toHaveValue('4');
-        await page.selectOption('#school-count', '5');
+        await expect(page.locator('#school-count')).toBeChecked();
+        await page.locator('#school-count').uncheck();
+        expect(new URL(page.url()).searchParams.has('schools')).toBeFalsy();
         for (const invalid of ['', '0', '-1', '15.5', '2e2', '99999']) {
             await input.fill(invalid);
             await expect(page.locator('#count-error')).toBeVisible();

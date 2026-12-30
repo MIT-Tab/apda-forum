@@ -83,8 +83,21 @@ function result_link(array $person, bool $with_school = false): string {
 function render_speakers(array $speakers): void {
     if (array_column($speakers, 'place') === ['1', '2', '3']) {
         ?>
-        <p class="podium"><?php echo result_link($speakers[0], true); ?> was top speaker, followed by
-            <?php echo result_link($speakers[1], true); ?> and <?php echo result_link($speakers[2], true); ?>.</p>
+        <p class="result-copy"><?php echo result_link($speakers[0], true); ?> was top speaker.</p>
+        <details class="speaker-order">
+            <summary>More speaker results</summary>
+            <table class="home-places" aria-label="Speaker results">
+                <tbody>
+                <?php foreach (array_slice($speakers, 1) as $speaker) : ?>
+                    <tr>
+                        <th scope="row"><?php echo $speaker['place'] === '2' ? '2nd speaker' : '3rd speaker'; ?></th>
+                        <td><?php echo result_link($speaker); ?></td>
+                        <td><?php echo esc_html($speaker['school']); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </details>
         <?php
     } elseif ($speakers) {
         // Partial results and ties must keep the exact ranks Black Rod published.
@@ -121,7 +134,7 @@ function render_results(array $past): void {
     foreach ($cards as $url => $card) :
         $winner = $card['winner'];
         $finalist = $card['finalist'];
-        $headline = ($winner['school'] ?: $winner['name']) . ' wins at ' . $card['name'];
+        $headline = $winner['name'] . (str_contains($winner['name'], ' and ') ? ' win ' : ' wins ') . $card['name'];
         ?>
         <article class="recap">
             <h2><a href="<?php echo esc_url($url); ?>"><?php echo esc_html($headline); ?></a></h2>
@@ -131,7 +144,13 @@ function render_results(array $past): void {
                     <span><?php echo esc_html($detail); ?></span>
                 <?php endforeach; ?>
             </p>
-            <p><?php echo result_link($winner); ?> defeated <?php echo result_link($finalist); ?>
+            <p class="result-copy">
+                <?php if ($winner['school']) : ?>
+                    The <a href="<?php echo esc_url($winner['url']); ?>"><?php echo esc_html($winner['school']); ?></a> team
+                <?php else : ?>
+                    <a href="<?php echo esc_url($winner['url']); ?>">The winning team</a>
+                <?php endif; ?>
+                beat <?php echo result_link($finalist); ?>
                 <?php if ($finalist['school']) echo 'of ' . esc_html($finalist['school']); ?> in the final.</p>
             <?php render_speakers($card['speakers']); ?>
             <nav class="tabs" aria-label="<?php echo esc_attr($card['name'] . ' results'); ?>">
