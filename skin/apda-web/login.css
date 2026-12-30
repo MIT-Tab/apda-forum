@@ -38,7 +38,7 @@ body.login #login {
   width: min(394px, 90%) !important;
   min-width: 0 !important;
   margin: 0 auto;
-  padding: clamp(18px, 3vh, 36px) 0 36px;
+  padding: clamp(18px, 2.5vh, 36px) 0 36px;
 }
 body.login #login h1 a {
   display: block;
@@ -64,7 +64,7 @@ body.login #login form {
   overflow: visible;
 }
 #login form p, #login label { font: inherit; color: inherit; }
-#login label { font-weight: 700; }
+#login label { font-weight: 400; }
 #login .input {
   display: block;
   width: 100%;
@@ -147,6 +147,8 @@ body.login #login > h1 {
   margin: 0;
   background: var(--login-card);
   padding: 0 20px;
+  border: 1px solid var(--rule);
+  border-bottom: 0;
 }
 body.login #login > h1::before {
   content: "";
@@ -158,10 +160,13 @@ body.login #login > h1::before {
 body.login #login form {
   background: var(--login-card);
   padding: 13px 20px 20px;
+  border: 1px solid var(--rule);
+  border-top: 0;
   box-sizing: border-box;
 }
-body.login #login .notice { margin: 0; }
-body.login #login .input { background: var(--paper); }
+body.login #login .notice { margin: 0; border-right: 1px solid var(--rule); }
+body.login #login .input { background: color-mix(in srgb, var(--paper), var(--login-card) 50%); }
+body.login #login :is(#nav, #backtoblog) { padding-inline: 16px; }
 #login #loginform .forgetmenot { float: left; margin: 11px 0; }
 #login #loginform p.submit { float: right; }
 #login #loginform .button-primary { padding-inline: 15px; font: 600 15px system-ui, sans-serif; }

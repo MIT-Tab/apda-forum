@@ -140,10 +140,53 @@ add_filter('bloghash_sidebar_position', static function ($position) {
     $reading = reading_page();
     return $reading && $reading !== 'meet-the-board' ? 'no-sidebar' : $position;
 });
+
+// These pages were written for a theme that supplied their title above the
+// content. Keep the title in the same column as the article on BlogHash.
+function reading_title(): string {
+    return [
+        'meet-the-board' => 'Executive Board',
+        'committees' => 'Committees',
+        'history' => 'History of APDA',
+        'for-novices' => 'For Novices',
+        'contacts' => 'Member schools',
+        'official-apda-rulebook' => 'APDA Rulebook',
+    ][reading_page()] ?? '';
+}
+add_filter('bloghash_is_page_header_displayed', static function ($enabled) {
+    return reading_title() ? false : $enabled;
+});
+add_filter('the_content', static function ($content) {
+    if (!in_the_loop() || !is_main_query() || get_the_ID() !== get_queried_object_id()
+        || (defined('REST_REQUEST') && REST_REQUEST)) {
+        return $content;
+    }
+    $title = reading_title();
+    if (!$title || preg_match('~<h1\b~i', $content)) {
+        return $content;
+    }
+    $heading = '<h1 class="apda-reading-title">' . esc_html($title) . '</h1>';
+    if (is_page('official-apda-rulebook')) {
+        // Replace just the legacy title paragraph. The season and the actual
+        // chapters continue to come from the published document.
+        $content = preg_replace('~<p\b[^>]*>\s*American Parliamentary Debate Association Rulebook\s*</p>~i', $heading, $content, 1, $replaced);
+        if ($replaced) {
+            return $content;
+        }
+    }
+    if (is_page('contacts')) {
+        $heading = '<div class="apda-contacts-title">' . $heading
+            . '<a href="' . esc_url(home_url('/committees/expansion/')) . '">Start a team at your school &raquo;</a></div>';
+    }
+    return $heading . $content;
+}, 25);
+
 add_action('wp_enqueue_scripts', static function () {
     global $asgarosforum;
     if (reading_page() === 'official-apda-rulebook') {
         wp_enqueue_script('apda-contents', $asgarosforum->plugin_url . 'js/apda-contents.js', [], $asgarosforum->version, true);
+    } elseif (reading_page() === 'contacts') {
+        wp_enqueue_script('apda-contacts', $asgarosforum->plugin_url . 'js/apda-contacts.js', [], $asgarosforum->version, true);
     }
 });
 

@@ -1,7 +1,9 @@
 // Derive the compact jump menu from the current rulebook, including future sections.
-(() => {
+function initRulebook() {
     const book = document.querySelector('.apda-rulebook');
     const contents = book?.querySelector('nav');
+    // Back may restore an HTML snapshot without live event listeners.
+    book?.querySelector('.apda-jump-bar')?.remove();
     if (!contents || book.querySelector('.apda-jump')) return;
     const chapters = [...contents.querySelectorAll('a[href^="#"]')].filter(
         link => link.hash && document.getElementById(link.hash.slice(1))
@@ -25,5 +27,21 @@
             heading.focus();
         }
     });
-    contents.after(jump);
-})();
+    // The full contents already provides these links at the top of the page.
+    // Keep a compact version in reach once the reader has scrolled past it.
+    const bar = document.createElement('div');
+    bar.className = 'apda-jump-bar';
+    bar.append(jump);
+    contents.after(bar);
+    if (!window.IntersectionObserver) return;
+    jump.hidden = true;
+    const observer = new IntersectionObserver(([entry]) => {
+        jump.hidden = entry.boundingClientRect.bottom > 0;
+        if (jump.hidden) jump.open = false;
+    });
+    observer.observe(contents);
+    document.addEventListener('apda:site-pjax-swapped', () => observer.disconnect(), { once: true });
+}
+
+initRulebook();
+document.addEventListener('apda:site-pjax-swapped', initRulebook);

@@ -189,9 +189,22 @@ body.wp-theme-bloghash:not(.apda-front) {
 
 /* Public WordPress pages. Leave the member board, editor and account screens alone. */
 body.apda-reading #page #main :is(.entry-content, .post-entry) {
-  font: 16px/1.7 var(--apda-font);
-  color: var(--ink);
+  font: 16px/1.65 var(--apda-font);
+  color: var(--heading);
 }
+body.apda-reading #page #main h1.apda-reading-title {
+  font-size: clamp(27px, 3vw, 36px);
+  letter-spacing: -.015em;
+  text-align: left;
+  margin: 0 0 16px;
+}
+body.apda-reading-history #page #main .entry-content p:has(> strong:only-child),
+body.apda-reading-for-novices #page #main .entry-content h4 {
+  font-size: 22px;
+  line-height: 1.3;
+  margin: 1.4em 0 .55em;
+}
+body.apda-reading-for-novices #page #content #speaking-title { margin-top: 0; }
 body.apda-reading:not(.apda-reading-meet-the-board) #page #main > .bloghash-container,
 body.apda-reading:not(.apda-reading-meet-the-board) #page #masthead .page-header > .bloghash-container {
   width: min(92%, 843px);
@@ -206,11 +219,12 @@ body.apda-reading:not(.apda-reading-meet-the-board) #page #main #primary {
 }
 body.apda-reading #page #main :is(.entry-content, .post-entry) p { margin-block: 0 1.1em; }
 body.apda-reading #page #masthead .page-header { padding-block: 28px 0; border: 0; }
+body.apda-reading-post #page #masthead .page-header:not(:has(h1,.page-title)) { padding: 0; }
 body.apda-reading #page #masthead .page-header :is(h1,.page-title) { font-size: clamp(29px, 3vw, 36px); }
 body.apda-reading #main .entry-content :is(img, iframe, video) { max-width: 100%; }
 body.apda-reading #page #content :is(table, tr, td, th) { border-color: var(--line); border-radius: 0; }
-body.apda-reading #page #content tr:nth-child(odd) > :is(th,td) { background: var(--row) !important; color: var(--ink) !important; }
-body.apda-reading #page #content tr:nth-child(even) > :is(th,td) { background: var(--apda-surface) !important; color: var(--ink) !important; }
+body.apda-reading #page #content tr:where(:nth-child(odd of :not([hidden]))) > :is(th,td) { background: var(--row) !important; color: var(--ink) !important; }
+body.apda-reading #page #content tr:where(:nth-child(even of :not([hidden]))) > :is(th,td) { background: var(--apda-surface) !important; color: var(--ink) !important; }
 body.apda-reading #page #content a:not(.button,.wp-block-button__link,.wp-element-button,.wp-block-file__button) { color: var(--blue); }
 /* A file block has a text link and a separate, filled download control. */
 body.wp-theme-bloghash #page #main a.wp-block-file__button {
@@ -251,19 +265,60 @@ body.apda-reading-post #page #main .apda-credits {
   margin-bottom: 20px;
 }
 .apda-credits time { color: var(--muted); margin-left: auto; }
+body.apda-reading-post #page #main article:has(.apda-credits) :is(.entry-content,.post-entry) { margin-top: 0; padding-top: 0; }
+body.apda-reading-contacts #page #main .apda-contacts-title,
+body.apda-reading-contacts #page #main .school-lookup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+body.apda-reading-contacts #page #main .apda-contacts-title h1,
+body.apda-reading-contacts #page #main .wp-block-table { margin: 0; }
+body.apda-reading-contacts #main p:has(> style:only-child),
+body.apda-reading-contacts #main .school-contacts [hidden],
+body.apda-reading-contacts #main .school-contacts[hidden] { display: none !important; }
+body.apda-reading-contacts #page #main .school-lookup input {
+  width: min(100%, 420px);
+  min-height: 44px;
+  border: 1px solid var(--muted);
+  background: var(--apda-surface);
+  color: var(--heading);
+  padding: 8px 12px;
+  border-radius: 3px;
+  font: inherit;
+  appearance: auto;
+}
+body.apda-reading-contacts #main .school-lookup input::placeholder { color: var(--muted); opacity: 1; }
+body.apda-reading-contacts #main .school-lookup output { margin-left: auto; color: var(--muted); }
 body.apda-reading-contacts #page #content .wp-block-table table {
   width: 100% !important;
   table-layout: fixed;
-  font: 15px/1.44 "PT Sans", Arial, sans-serif;
+  font: 16px/1.4 var(--apda-font);
+  margin: 0;
+  border-collapse: collapse;
 }
-body.apda-reading-contacts #page #content .wp-block-table td {
-  padding: 10px;
+body.apda-reading-contacts #page #content .wp-block-table :is(th,td) {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
   overflow-wrap: anywhere;
   white-space: normal;
   vertical-align: top;
 }
-body.apda-reading-contacts #page #content .wp-block-table td:first-child { width: 30%; }
+body.apda-reading-contacts #page #content .school-contacts thead tr > th {
+  background: var(--apda-surface) !important;
+  color: var(--heading) !important;
+  font: bold 16px/1.4 var(--apda-font);
+  text-transform: none;
+  letter-spacing: normal;
+}
+body.apda-reading-contacts #page #content .school-contacts th:first-child { width: 30%; }
+body.apda-reading-contacts #page #content .school-contacts th:nth-child(2) { width: 28%; }
 body.apda-reading-contacts #page #content .wp-block-table a { overflow-wrap: anywhere; }
+body.apda-reading-contacts #page #main .wp-block-table td a:not(:hover,:focus-visible) { text-decoration: none; }
 body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles,.apda-mou) {
   color: var(--ink) !important;
   font: inherit !important;
@@ -275,19 +330,51 @@ body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apd
   background: transparent !important;
   padding: 0 !important;
 }
+#main .apda-rulebook .apda-reading-title { margin-bottom: 8px !important; }
+#main .apda-rulebook .apda-reading-title + p {
+  color: var(--ink) !important;
+  font: inherit !important;
+  border: 0 !important;
+  padding: 0 !important;
+  text-align: left !important;
+}
+#main .apda-rulebook nav p {
+  padding: 0 !important;
+  border-bottom: 1px solid var(--line) !important;
+}
+#main .apda-rulebook nav p:first-child,
+#main .apda-rulebook > h3,
+#main .apda-board > p:has(+ div > div) {
+  font: bold 21px/1.3 var(--apda-font) !important;
+  color: var(--heading) !important;
+  letter-spacing: normal !important;
+  padding-bottom: 8px !important;
+  margin-bottom: 0 !important;
+}
+#main .apda-rulebook nav p > a {
+  display: block;
+  font: 400 16px/1.4 "PT Sans", Arial, sans-serif !important;
+  padding: 10px 0;
+}
 #main .apda-rulebook nav ul { padding: 0 !important; margin: 0 !important; list-style: none; }
 #main .apda-rulebook nav li { padding: 8px 0; border-top: 1px solid var(--line); margin: 0 !important; }
 #main .apda-rulebook nav a, #main .apda-rulebook h2 a { color: var(--blue) !important; text-decoration: none; }
 #main .apda-rulebook h2 { scroll-margin-top: 100px; color: var(--heading) !important; }
-#main .apda-rulebook .apda-jump {
+#main .apda-rulebook .apda-jump-bar {
   position: sticky;
   top: var(--wp-admin--admin-bar--height, 0px);
   z-index: 5;
+  height: 0;
+}
+#main .apda-rulebook .apda-jump {
+  max-height: 65vh;
+  overflow-y: auto;
   background: var(--apda-surface);
   font-size: 15px;
   border-block: 1px solid var(--line);
   padding: 8px 0;
 }
+#main .apda-rulebook .apda-jump[hidden] { display: none; }
 #main .apda-jump > * { display: block; padding: 4px 0; }
 #main .apda-jump > summary { color: var(--blue); cursor: pointer; display: list-item; }
 #main .apda-board > div:has(> div) {
@@ -296,9 +383,11 @@ body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apd
   gap: 16px !important;
   padding-block: 17px;
   border-top: 1px solid var(--line);
+  margin-bottom: 20px !important;
 }
 #main .apda-board > div > div {
   border: 0 !important;
+  border-radius: 0 !important;
   padding: 0 !important;
   background: transparent !important;
 }
@@ -308,7 +397,7 @@ body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apd
   text-transform: none !important;
   letter-spacing: normal !important;
 }
-#main .apda-board > div > div > p + p { color: var(--ink); }
+#main .apda-board > div > div > p + p { color: var(--heading); font-size: 16px !important; }
 #main .apda-board p > span { opacity: 1 !important; }
 @media (max-width: 760px) {
   #main .apda-board > div:has(> div) { grid-template-columns: 1fr; gap: 0 !important; border: 0; padding: 0; }
@@ -319,8 +408,9 @@ body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apd
     padding-block: 12px !important;
     border-top: 1px solid var(--line) !important;
   }
-  body.apda-reading #page #main .entry-content { font-size: 15px; }
-  body.apda-reading-contacts #page #content .wp-block-table td { padding: 8px 5px; font-size: 14px; }
+  body.apda-reading-contacts #page #content .wp-block-table :is(th,td) { padding: 8px; }
+  body.apda-reading-contacts #page #content .school-contacts th:is(:first-child,:nth-child(2)) { width: 50%; }
+  body.apda-reading-contacts #main .school-contacts .school-team { font-size: 15px; }
   body.apda-reading-post #page #main .apda-credits { font-size: 15px; gap: 4px 10px; }
   .apda-credits span { width: 100%; }
 }
@@ -431,7 +521,8 @@ body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apd
   color: var(--heading) !important;
   border-color: var(--line) !important;
 }
-body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles,.apda-mou) :is(a,summary,[style*="#2f7fd0"]:not(h1,h2,h3,h4)) {
+body.apda-reading #page #content :is(.apda-rulebook,.apda-board,.apda-about,.apda-bylaws,.apda-articles,.apda-mou) :is(a,summary),
+body.apda-reading #page #content :is(.apda-about,.apda-bylaws,.apda-articles,.apda-mou) [style*="#2f7fd0"]:not(h1,h2,h3,h4) {
   color: var(--blue) !important;
 }
 body.apda-reading #page #content :is(.apda-about,.apda-bylaws) :is(nav,p)[style*="background:rgba(47,127,208"] {
@@ -439,7 +530,9 @@ body.apda-reading #page #content :is(.apda-about,.apda-bylaws) :is(nav,p)[style*
   border-color: var(--line) !important;
 }
 body.apda-reading #page #content .apda-board > div:last-child:has(a[href^="mailto:"]) {
-  border-color: var(--line) !important;
-  background: var(--notice) !important;
+  border: 0 !important;
+  border-top: 1px solid var(--line) !important;
+  padding: 14px 0 0 !important;
+  background: transparent !important;
   border-radius: 0 !important;
 }
