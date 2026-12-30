@@ -89,3 +89,98 @@ function novice_speaking_times($content) {
     return ob_get_clean() . $content;
 }
 add_filter('the_content', __NAMESPACE__ . '\\novice_speaking_times', 20);
+
+// Only the first page of the public category is the getting-started guide.
+// Keep the chronological archive, feeds, individual posts and pagination reachable.
+function novice_template($template) {
+    if (!class_exists('ApdaBrandChrome') || !is_category('nm-guides') || is_paged()
+        || is_admin() || is_feed() || is_preview() || is_customize_preview()
+        || isset($_GET['archive']) || (defined('REST_REQUEST') && REST_REQUEST)) {
+        return $template;
+    }
+    add_action('wp_enqueue_scripts', static function () {
+        global $asgarosforum;
+        if (get_template() === 'bloghash') {
+            wp_dequeue_script('bloghash');
+        }
+        wp_enqueue_style('apda-home', $asgarosforum->plugin_url . 'skin/apda-home.css', [], $asgarosforum->version);
+    }, 20);
+    return __DIR__ . '/homepage/novices.php';
+}
+add_filter('template_include', __NAMESPACE__ . '\\novice_template');
+
+function reading_page(): string {
+    if (!class_exists('ApdaBrandChrome') || get_template() !== 'bloghash' || is_admin() || is_feed()
+        || is_preview() || is_customize_preview() || !is_singular() || post_password_required()) {
+        return '';
+    }
+    if (is_singular('post') && in_category('nm-guides', get_queried_object_id())) {
+        return 'post';
+    }
+    foreach (['official-apda-rulebook', 'for-novices', 'history', 'committees', 'contacts', 'meet-the-board'] as $slug) {
+        if (is_page($slug)) {
+            return $slug;
+        }
+    }
+    return '';
+}
+add_filter('body_class', static function ($classes) {
+    $reading = reading_page();
+    if ($reading) {
+        $classes[] = 'apda-reading';
+        $classes[] = 'apda-reading-' . $reading;
+    }
+    return $classes;
+});
+add_filter('bloghash_sidebar_position', static function ($position) {
+    $reading = reading_page();
+    return $reading && $reading !== 'meet-the-board' ? 'no-sidebar' : $position;
+});
+add_action('wp_enqueue_scripts', static function () {
+    global $asgarosforum;
+    if (reading_page() === 'official-apda-rulebook') {
+        wp_enqueue_script('apda-contents', $asgarosforum->plugin_url . 'js/apda-contents.js', [], $asgarosforum->version, true);
+    }
+});
+
+// The original bylines are part of these guides. WordPress's post author is
+// the person who uploaded them. Keep both the saved copy and account intact.
+function guide_credit($content) {
+    if (!in_the_loop() || !is_main_query() || get_the_ID() !== get_queried_object_id()
+        || reading_page() !== 'post' || (defined('REST_REQUEST') && REST_REQUEST)) {
+        return $content;
+    }
+    $credits = [
+        'case-writing-basics' => 'Anika Matin, The George Washington University ’18',
+        'transitioning-from-public-forum-to-apda' => 'Mac Hays and Brooke Blanton',
+        'transitioning-from-apda-to-bp' => 'Dennis Su',
+        'nmc-speaker-series-member-of-the-opposition' => 'Katrina Hotaling',
+        'nmc-speaker-series-member-of-government' => 'Nick Devito',
+        'nmc-speaker-series-prime-minister' => 'Ahmad Howard',
+    ];
+    $credit = $credits[get_post_field('post_name', get_the_ID())] ?? '';
+    if (!$credit) {
+        return $content;
+    }
+    $content = preg_replace('~<p\b[^>]*>\s*(?:<[^>]+>\s*)*By (?:Anika Matin|Dennis Su)[^<]*(?:</\w+>\s*)*</p>~i', '', $content, 1);
+    return '<p class="apda-credits"><span>By <strong>' . esc_html($credit) . '</strong></span> '
+        . '<a href="' . esc_url(home_url('/category/nm-guides/')) . '">Novice Resources</a> '
+        . '<time datetime="' . esc_attr(get_the_date('c')) . '">' . esc_html(get_the_date('F j, Y')) . '</time></p>' . $content;
+}
+add_filter('the_content', __NAMESPACE__ . '\\guide_credit', 20);
+
+add_filter('login_headertext', static function ($title) {
+    global $interim_login;
+    return !$interim_login && class_exists('ApdaBrandChrome') && did_action('login_form_login')
+        ? 'Sign in to APDA' : $title;
+}, 20);
+
+// The unified header replaces the theme's menu. BlogHash's hamburger handler
+// expects that removed menu when a viewport crosses its mobile breakpoint.
+add_action('wp_enqueue_scripts', static function () {
+    global $asgarosforum;
+    if (class_exists('ApdaBrandChrome') && get_template() === 'bloghash' && !is_customize_preview()
+        && (reading_page() || !empty($asgarosforum->executePlugin) || is_page('newspaper-clippings'))) {
+        wp_dequeue_script('bloghash');
+    }
+}, 1001);

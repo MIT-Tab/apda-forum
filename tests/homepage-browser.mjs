@@ -150,12 +150,12 @@ async function testWordPressTheme(browser, url) {
             <aside id="secondary"><div class="bloghash-widget"><div class="h4 widget-title">Title</div></div></aside>
         </div></div><footer id="colophon"><a href="#">Contact</a></footer></div></body>`);
     await page.addStyleTag({url: url + 'skin/apda-web/wordpress.css'});
-    await expect(page.locator('h2')).toHaveCSS('font-family', /Gelasio/);
+    await expect(page.locator('h2')).toHaveCSS('font-family', /Roboto Slab/);
     await expect(page.locator('#main')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(page.locator('.widget-title')).toHaveCSS('border-bottom-style', 'solid');
-    await expect(page.locator('#content a')).toHaveCSS('color', 'rgb(31, 71, 153)');
+    await expect(page.locator('#content a')).toHaveCSS('color', 'rgb(57, 107, 148)');
     await page.evaluate(() => document.documentElement.dataset.darkmode = 'dark');
     await expect(page.locator('#main')).toHaveCSS('background-color', 'rgb(9, 9, 9)');
-    await expect(page.locator('#colophon a')).toHaveCSS('color', 'rgb(169, 206, 255)');
+    await expect(page.locator('#colophon a')).toHaveCSS('color', 'rgb(150, 203, 255)');
     await page.close();
 }

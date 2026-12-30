@@ -26,49 +26,145 @@ body.asgaros-forum .bloghash-glassmorphism {
   }
 }
 
-/* Keep the existing board and topic layouts. Use the league type for page
-   titles and a quieter version of the header blue for section bars. */
+/* Asgaros owns the post controls and permission-dependent actions. Apply
+   the league palette to the board and reading view, never to the editor. */
+body.asgaros-forum {
+  --forum-link: #396b94;
+  --forum-fill: #025fb0;
+  --forum-rule: #d9dce0;
+  --forum-row: #f2f2f2;
+  --forum-paper: white;
+  --forum-text: #222;
+  --forum-muted: #595f67;
+}
+html[data-darkmode="dark"] body.asgaros-forum {
+  --forum-link: #96cbff;
+  --forum-rule: #464646;
+  --forum-row: #262626;
+  --forum-paper: #191919;
+  --forum-text: #eee;
+  --forum-muted: #c2c4c8;
+}
+body.asgaros-forum #main > .bloghash-container {
+  width: min(94%, 1140px);
+  max-width: 100%;
+  padding-inline: 0;
+}
+body.asgaros-forum #page #main #primary { margin-block: 24px; padding: 0; }
+body.asgaros-forum #content > article.page {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 0;
+}
+body.asgaros-forum #page #masthead .page-header {
+  color: var(--forum-text);
+  padding-block: 24px 0;
+  border: 0;
+}
+body.asgaros-forum #masthead .page-header h1 {
+  font: 700 clamp(27px, 3vw, 36px)/1.22 "Roboto Slab", Georgia, serif;
+  letter-spacing: -.02em;
+  color: var(--forum-text);
+}
 body.asgaros-forum #af-wrapper {
-  --apda-font: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --apda-nav-bg: #285a9e;
+  font: 400 15px/1.48 system-ui, sans-serif !important;
+  color: var(--forum-text);
 }
-html[data-darkmode="dark"] body.asgaros-forum #af-wrapper {
-  --apda-nav-bg: #214880;
+#main #af-wrapper h1.main-title {
+  font: 500 clamp(20px, 2vw, 24px)/1.35 system-ui, sans-serif !important;
+  letter-spacing: normal;
+  color: var(--forum-text) !important;
 }
-body.asgaros-forum #af-wrapper h1.main-title {
-  font: 400 clamp(25px, 3vw, 31px)/1.25 Gelasio, Georgia, serif !important;
-  letter-spacing: -.02em !important;
-}
-body.asgaros-forum #af-wrapper #forum-header,
-body.asgaros-forum #af-wrapper .title-element {
-  background-color: var(--apda-nav-bg) !important;
+#main #af-wrapper :is(#forum-header, .title-element, .button-normal, .current-page) {
+  background-color: var(--forum-fill) !important;
+  border-radius: 2px !important;
   color: white !important;
-  border-radius: 7px !important;
+  box-shadow: none !important;
 }
-body.asgaros-forum #af-wrapper .title-element {
-  border-radius: 7px 7px 0 0 !important;
+#main #af-wrapper :is(#forum-navigation, .title-element) > a { color: white !important; }
+#main #af-wrapper #forum-search { border-radius: 2px; }
+#main #af-wrapper :is(.content-container, #statistics-body, .post, .post-element, .topic-post) {
+  background: var(--forum-paper);
+  border: 1px solid var(--forum-rule);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
 }
-body.asgaros-forum #af-wrapper :is(.content-container, #statistics-body) {
-  border-radius: 0 0 7px 7px !important;
+#main #af-wrapper .content-element {
+  background: var(--forum-paper);
+  border-color: var(--forum-rule);
 }
-body.asgaros-forum #af-wrapper :is(.post, .post-element, .topic-post, #statistics-online-users) {
-  border-radius: 7px !important;
+#main #af-wrapper .content-element:nth-child(odd) { background: var(--forum-row); }
+#main #af-wrapper .content-element :is(.forum-poster, .topic-poster) { background: transparent; }
+#main #af-wrapper :is(.forum-name,.topic-name,.forum-poster,.topic-poster,.post-author,.post-message,#forum-breadcrumbs) a:not(.button),
+#main #af-wrapper :is(.topic-status,.forum-status).unread { color: var(--forum-link) !important; }
+#main #af-wrapper :is(.topic-status,.forum-status).read { color: var(--forum-muted) !important; }
+#main #af-wrapper .topic-status.unread + .topic-name > a { font-weight: 700; }
+#main #af-wrapper .post-author {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 15px;
+  border-bottom: 1px solid var(--forum-rule);
+  background: var(--forum-row) !important;
+}
+#main #af-wrapper .post-author img.avatar { width: 40px; height: 40px; border-radius: 50%; }
+#main #af-wrapper .post-author-blocks { min-width: 0; overflow-wrap: anywhere; }
+#main #af-wrapper .post-message { font: 16px/1.55 "PT Sans", Arial, sans-serif; }
+#main #af-wrapper .reaction-names { background: var(--forum-paper); }
+@media (max-width: 768px) {
+  body.asgaros-forum #page #main > .bloghash-container { width: 100%; margin-inline: 0; }
+  body.asgaros-forum #page #main #primary { margin-block: 14px; }
+  #main #af-wrapper h1.main-title { margin-inline: 12px; }
+  #main #af-wrapper .post-author { padding-inline: 11px; }
 }
 
-/* Asgaros puts read status on the icon immediately before the title. */
-body.asgaros-forum #af-wrapper {
-  --thread-read: #61666d;
-  --thread-unread: #045fb0;
+/* The site's saved Customizer rules mirror an earlier copy of this sheet. */
+body.asgaros-forum #main #af-wrapper :is(.post-element,.content-container,#statistics-body,#statistics-online-users) {
+  padding: 0 !important;
+  border: 1px solid var(--forum-rule) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: var(--forum-paper) !important;
 }
-html[data-darkmode="dark"] body.asgaros-forum #af-wrapper {
-  --thread-read: #a6abb2;
-  --thread-unread: #8bc4ff;
+body.asgaros-forum #main #af-wrapper :is(.title-element,#forum-header,#forum-search) {
+  border-radius: 0 !important;
 }
-#main #af-wrapper :is(.topic-status, .forum-status).read,
-#main #af-wrapper .topic-status.read + .topic-name > a {
-  color: var(--thread-read) !important;
+body.asgaros-forum #main #af-wrapper .post-element { margin: 0 0 15px !important; }
+body.asgaros-forum #main #af-wrapper .forum-post-header-container {
+  background: var(--forum-row) !important;
+  border-bottom: 1px solid var(--forum-rule);
+  align-items: center;
+  padding: 8px 12px;
 }
-#main #af-wrapper :is(.topic-status, .forum-status).unread,
-#main #af-wrapper .topic-status.unread + .topic-name > a {
-  color: var(--thread-unread) !important;
+body.asgaros-forum #main #af-wrapper .post-author {
+  padding: 0;
+  background: transparent !important;
+  border: 0;
+}
+body.asgaros-forum #main #af-wrapper .post-element.first-post { border-top: 4px solid var(--forum-fill) !important; }
+body.asgaros-forum #main #af-wrapper :is(.content-element,.forum-poster,.topic-poster) {
+  background: var(--forum-paper) !important;
+  box-shadow: none !important;
+}
+body.asgaros-forum #main #af-wrapper .content-element:nth-child(odd) { background: var(--forum-row) !important; }
+body.asgaros-forum #main #af-wrapper .content-element :is(.forum-poster,.topic-poster) { background: transparent !important; }
+body.asgaros-forum #main #af-wrapper .forum-post-content { padding-inline: 14px; }
+body.asgaros-forum #main #af-wrapper :is(.post-element,.forum-post-content,.post-author) { min-width: 0; }
+body.asgaros-forum #main #af-wrapper .pages-and-menu:empty { display: none; }
+@media(max-width: 782px) {
+  body.asgaros-forum #main #af-wrapper #forum-navigation-mobile { display: none; }
+  body.asgaros-forum #main #af-wrapper #forum-navigation {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  body.asgaros-forum #main #af-wrapper #forum-navigation a {
+    text-align: center;
+    padding: 9px 2px;
+    min-height: 40px;
+    line-height: 1.42;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+  }
 }

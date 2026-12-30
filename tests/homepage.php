@@ -151,6 +151,7 @@ forum_assert(substr_count($homepage, 'ul data-date=') === 1 && substr_count($hom
 forum_assert(str_contains($homepage, 'href="https://example.org/invite" aria-label="Invitation for Sample Invitational"'), 'Link invitations to their events');
 forum_assert(str_contains($homepage, 'href="https://results.apda.online/core/tournaments/123" aria-label="Full results for Example Open"') && str_contains($homepage, 'href="https://example.org/open" aria-label="Invitation for Example Open"'), 'Render tournament and invite as distinct links');
 forum_assert(str_contains($homepage, 'href="https://results.apda.online/core/tournaments/124" aria-label="Full results for Results only"'), 'Keep results without an invite');
+forum_assert(str_contains($homepage, 'href="' . esc_url(APDA\Calculator\url()) . '">Point calculator</a>') && !str_contains($homepage, 'apda-calc.js'), 'Link from Resources without loading the calculator on the homepage');
 forum_assert(str_contains($homepage, 'Motion wording guide') && !str_contains($homepage, '>Judging guide</a>'), 'Offer the current motion guide');
 forum_assert(str_contains($homepage, 'Download calendar') && str_contains($homepage, APDA\Homepage\SCHEDULE . 'apda.ics'), 'Make the full calendar available without JavaScript');
 forum_assert(substr_count($homepage, 'https://calendar.google.com/calendar/render?') === 4 && str_contains($homepage, "dates=$today%2F$tomorrow"), 'Allow saving individual events including league meetings');
@@ -175,7 +176,7 @@ APDA\Homepage\render_results([
     ['name' => 'Earlier host', 'tournament' => 'https://results.apda.online/core/tournaments/1266'],
 ]);
 $recap = ob_get_clean();
-forum_assert(str_contains($recap, 'George Washington wins at Columbia') && str_contains($recap, 'December 4–5, 2026'), 'Match results to the full weekend by URL');
+forum_assert(str_contains($recap, 'Sam Lee and Emily Park win Columbia') && str_contains($recap, 'December 4–5, 2026'), 'Match results to the full weekend by URL');
 forum_assert(str_contains($recap, 'Earlier host') && !str_contains(explode('<div class="earlier">', $recap)[1], 'tournaments/1267'), 'Do not repeat the featured tab in the archive');
 forum_assert(str_contains($recap, '/core/debaters/104') && str_contains($recap, '/core/teams/101'), 'Keep team and speaker links');
 forum_assert(substr_count($recap, '>2T.</strong>') === 2 && !str_contains($recap, 'followed by'), 'Never invent an order for a tie');
@@ -185,7 +186,7 @@ $podium[2]['place'] = '3';
 ob_start();
 APDA\Homepage\render_speakers($podium);
 $sentence = ob_get_clean();
-forum_assert(str_contains($sentence, 'was top speaker, followed by') && str_contains($sentence, 'André Rivera'), 'Report a complete untied result in order');
+forum_assert(str_contains($sentence, 'was top speaker.') && str_contains($sentence, 'More speaker results') && str_contains($sentence, 'André Rivera'), 'Report a complete untied result in order');
 forum_assert(!str_contains(APDA\Homepage\result_link(['url' => 'https://example.org', 'name' => '<b>Name</b>']), '<b>'), 'Escape names in result links');
 delete_transient('apda_recent_results_embed_v2');
 wp_cache_delete('apda_recent_results_embed_v2', 'apda');

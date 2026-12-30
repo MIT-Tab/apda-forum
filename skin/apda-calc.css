@@ -1,0 +1,105 @@
+/* Match the Results tables. Keep the calculator independent of BlogHash form resets. */
+#apda-calc {
+    --system: system-ui, -apple-system, sans-serif;
+    --db-text: #212529;
+    --quiet: #565d63;
+    --fill: #025fb0;
+    --brick: #a9321c;
+    --rule: #dee2e6;
+    --d-frame: 20px;
+    width: min(92%, 940px);
+    margin: 32px auto;
+    border: 1px solid var(--rule);
+    padding: var(--d-frame);
+    border-radius: 4px;
+    font: 15px/1.5 var(--system);
+    color: var(--db-text);
+}
+[data-darkmode="dark"] #apda-calc {
+    --db-text: #ededed;
+    --quiet: #c5c5c5;
+    --brick: #ffa28e;
+    --rule: #484848;
+    color-scheme: dark;
+}
+#apda-calc, #apda-calc * { box-sizing: border-box; }
+#apda-calc [hidden] { display: none !important; }
+#apda-calc :is(h1,h2,caption,label,p,table,button,input) { margin: 0; padding: 0; font: inherit; color: inherit; }
+#apda-calc a { color: var(--link); }
+#apda-calc button { border: 0; border-radius: 0; cursor: pointer; }
+#apda-calc button:focus-visible, #apda-calc input:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+#apda-calc #school-count { width: 18px; height: 18px; accent-color: var(--fill); }
+#apda-calc .calc-submit { background: var(--fill); color: #fff; padding: 9px 16px; }
+#apda-calc table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#apda-calc caption { text-align: left; caption-side: top; }
+#apda-calc :is(th,td) { text-align: left; border: 1px solid var(--rule); color: inherit; background: transparent; }
+#apda-calc .calc-tables tr > :last-child { text-align: right; }
+#apda-calc tbody tr:nth-child(odd) { background: var(--row-grey); }
+#apda-calc tbody tr:nth-child(even), #apda-calc thead tr { background: var(--paper); }
+#apda-calc .calc-heading,#apda-calc .calc-fields,#apda-calc .calc-input,#apda-calc .calc-step,#apda-calc .calc-value,#apda-calc .school-limit{display:flex;align-items:center}
+#apda-calc .calc-heading{justify-content:space-between;gap:12px;border-bottom:1px solid var(--rule);padding-bottom:14px}
+#apda-calc .calc-heading h1{color:var(--db-text);font-size:21px;font-weight:500}
+#apda-calc .calc-fields{gap:26px;flex-wrap:wrap}
+#apda-calc form{margin:19px 0 22px}
+#apda-calc .calc-input{gap:14px;font-weight:500;font-size:16px}
+#apda-calc .calc-step{border:1px solid var(--fill);border-radius:4px;width:max-content}
+#apda-calc .calc-step button{height:42px;width:41px;background:var(--fill);color:#fff;font:500 21px/1 var(--system)}
+#apda-calc .calc-step button:disabled{background:var(--row-grey);color:var(--quiet);cursor:default}
+#apda-calc #team-count{font:500 19px/1 var(--system);font-variant-numeric:tabular-nums;width:81px;text-align:center;height:42px;min-height:0;border:0;border-radius:0;padding:0 4px;background:var(--paper);color:var(--db-text)}
+#apda-calc #team-count[aria-invalid=true]{outline:2px solid var(--brick)}
+#apda-calc .calc-value{gap:4px 18px;flex-wrap:wrap}
+#apda-calc .calc-value strong{white-space:nowrap;font-weight:600;font-size:22px}
+#apda-calc #count-error{color:var(--brick);margin-top:10px}
+#apda-calc :is(#calc-next,#count-help,.calc-note,#calc-brackets p){color:var(--quiet)}
+#apda-calc #count-help{margin-top:10px}
+#apda-calc .school-limit{gap:9px;margin-top:5px;width:fit-content;min-height:32px;cursor:pointer}
+#apda-calc .calc-tables{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+#apda-calc :is(caption,h2){font-size:18px;font-weight:500;line-height:1.35;margin:0 0 13px}
+#apda-calc .lines{margin-bottom:0}
+#apda-calc .lines th[scope=row]{font-weight:400}
+#apda-calc .lines td{font-weight:500}
+#apda-calc .lines tr :is(th,td){padding:10px 13px}
+#apda-calc #calc-brackets{margin:24px 0 16px}
+#apda-calc #calc-brackets h2{margin-bottom:6px}
+#apda-calc #calc-brackets p{margin-bottom:11px}
+#apda-calc #calc-brackets table{table-layout:fixed}
+#apda-calc #calc-brackets :is(th,td){text-align:center}
+#apda-calc #calc-brackets td span{color:var(--quiet);margin-right:10px}
+#apda-calc .calc-note{margin:18px 0 0}
+@media(max-width:760px){
+ #apda-calc{margin-top:14px;width:calc(100% - 18px)}
+ #apda-calc .calc-fields{gap:10px 16px;align-items:center}
+ #apda-calc .calc-input{font-size:15px;gap:7px}
+ #apda-calc .calc-value{display:block}
+ #apda-calc .calc-value strong{display:block}
+ #apda-calc .calc-value span[hidden],#apda-calc .calc-value strong[hidden]{display:none}
+ #apda-calc .lines tr :is(th,td){padding:9px}
+ #apda-calc .calc-tables{gap:15px}
+ #apda-calc #calc-brackets td span{display:block;margin:0}
+}
+@media(max-width:580px){
+ #apda-calc{border:0;--d-frame:7px}
+ #apda-calc{border:0}
+ #apda-calc .calc-fields{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px}
+ #apda-calc .calc-input{display:block}
+ #apda-calc .calc-input label{display:block;margin-bottom:5px}
+ #apda-calc .calc-step{width:100%}
+ #apda-calc .calc-step button{flex:none;width:41px;height:43px}
+ #apda-calc #team-count{width:calc(100% - 82px);min-width:0;font-size:18px}
+ #apda-calc form{margin:13px 0 18px}
+ #apda-calc .calc-value{align-self:end;padding-bottom:1px}
+ #apda-calc #calc-next{display:block;font-size:13px;line-height:1.3}
+ #apda-calc #count-help{font-size:14px}
+ #apda-calc .school-limit{min-height:39px}
+ #apda-calc .calc-tables{gap:12px}
+ #apda-calc :is(caption,h2){font-size:16px;margin-bottom:9px}
+ #apda-calc .lines tr :is(th,td){padding:9px 8px;font-size:14px}
+ #apda-calc #calc-brackets :is(th,td){padding-inline:3px}
+ #apda-calc #calc-brackets p,#apda-calc .calc-note{font-size:14px;line-height:1.5}
+}
+@media(max-width:365px){
+ #apda-calc .calc-tables{gap:8px}
+ #apda-calc :is(caption,h2){font-size:14px}
+ #apda-calc .lines tr :is(th,td){font-size:13px;padding-inline:6px}
+ #apda-calc #calc-brackets tr th{font-size:12px}
+}

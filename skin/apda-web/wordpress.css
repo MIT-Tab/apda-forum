@@ -1,13 +1,13 @@
 /* Shared by the homepage and the public WordPress theme. */
 body.apda-front,
 body.wp-theme-bloghash:not(.asgaros-forum) {
-  --apda-font: Gelasio, Georgia, serif;
-  --ink: #212735;
-  --heading: #182b55;
+  --apda-font: "Roboto Slab", Georgia, serif;
+  --ink: #444;
+  --heading: #333;
   --muted: #4d5867;
-  --blue: #1f4799;
+  --blue: #396b94;
   --line: #d3d9e2;
-  --row: #e1e5ec;
+  --row: #f2f2f2;
   --strong: #a2b0c4;
   --panel: white;
   --notice: #f0f3f9;
@@ -18,9 +18,9 @@ html[data-darkmode="dark"] :is(body.apda-front, body.wp-theme-bloghash:not(.asga
   --ink: var(--apda-ink);
   --heading: #f5f3ed;
   --muted: #bdbdbd;
-  --blue: #a9ceff;
+  --blue: #96cbff;
   --line: #414141;
-  --row: #292929;
+  --row: #262626;
   --strong: #858585;
   --notice: #191919;
   --panel: #161616;
@@ -95,9 +95,9 @@ body.wp-theme-bloghash:not(.apda-front) {
 /* Theme headings and text links inherit the same type and ink as the homepage. */
 #page :is(#main, .page-header, #colophon) :is(h1,h2,h3,h4,h5,h6,.h1,.h2,.h3,.h4,.h5,.h6,.entry-title) {
   font-family: var(--apda-font);
-  font-weight: 400;
+  font-weight: 700;
   line-height: 1.25;
-  letter-spacing: -.022em;
+  letter-spacing: -.015em;
   color: var(--heading);
 }
 #page :is(#main, .page-header) :is(h1,.page-title) {
@@ -159,8 +159,8 @@ body.wp-theme-bloghash:not(.apda-front) {
   box-shadow: none;
 }
 #page #main :is(.bloghash-btn, .search-submit, input[type="submit"], .page-numbers.current) {
-  background: #2b438e;
-  border-color: #2b438e;
+  background: #025fb0;
+  border-color: #025fb0;
   color: white;
 }
 #page #main .search-submit svg { fill: currentColor; }
@@ -186,3 +186,223 @@ body.wp-theme-bloghash:not(.apda-front) {
   #page #main #secondary { margin-top: 0; }
   #colophon #bloghash-footer .bloghash-footer-column { padding-block: 10px; }
 }
+
+/* Public WordPress pages. Leave the member board, editor and account screens alone. */
+body.apda-reading #page #main :is(.entry-content, .post-entry) {
+  font: 16px/1.7 var(--apda-font);
+  color: var(--ink);
+}
+body.apda-reading:not(.apda-reading-meet-the-board) #page #main > .bloghash-container,
+body.apda-reading:not(.apda-reading-meet-the-board) #page #masthead .page-header > .bloghash-container {
+  width: min(92%, 843px);
+  padding-inline: 0;
+  margin-inline: auto;
+}
+body.apda-reading:not(.apda-reading-meet-the-board) #page #main #primary {
+  margin: 24px auto;
+  padding: 0;
+  max-width: 100%;
+  width: 100%;
+}
+body.apda-reading #page #main :is(.entry-content, .post-entry) p { margin-block: 0 1.1em; }
+body.apda-reading #page #masthead .page-header { padding-block: 28px 0; border: 0; }
+body.apda-reading #page #masthead .page-header :is(h1,.page-title) { font-size: clamp(29px, 3vw, 36px); }
+body.apda-reading #main .entry-content :is(img, iframe, video) { max-width: 100%; }
+body.apda-reading #page #content :is(table, tr, td, th) { border-color: var(--line); border-radius: 0; }
+body.apda-reading #page #content tr:nth-child(odd) > :is(th,td) { background: var(--row) !important; color: var(--ink) !important; }
+body.apda-reading #page #content tr:nth-child(even) > :is(th,td) { background: var(--apda-surface) !important; color: var(--ink) !important; }
+body.apda-reading #page #content a:not(.button,.wp-block-button__link) { color: var(--blue); }
+body.apda-reading #page #content :is(.entry-content, .post-entry) :is(h2,h3,h4) { margin-block: 1.3em .6em; }
+body.apda-reading-post #content article:has(.apda-credits) :is(.entry-meta,.post-category,.post-thumb),
+body.apda-reading-post #primary:has(.apda-credits) .author-box { display: none; }
+body.apda-reading-post #page #content .entry-title {
+  color: #000;
+  font-size: clamp(27px, 3.4vw, 38px);
+  text-wrap: pretty;
+  margin-bottom: 13px;
+}
+html[data-darkmode="dark"] body.apda-reading-post #page #content .entry-title { color: #fff; }
+body.apda-reading-post #page #main .apda-credits {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  border-bottom: 1px solid var(--line);
+  font: 16px/1.45 "PT Sans", Arial, sans-serif;
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+}
+.apda-credits time { color: var(--muted); margin-left: auto; }
+body.apda-reading-contacts #page #content .wp-block-table table {
+  width: 100% !important;
+  table-layout: fixed;
+  font: 15px/1.44 "PT Sans", Arial, sans-serif;
+}
+body.apda-reading-contacts #page #content .wp-block-table td {
+  padding: 10px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  vertical-align: top;
+}
+body.apda-reading-contacts #page #content .wp-block-table td:first-child { width: 30%; }
+body.apda-reading-contacts #page #content .wp-block-table a { overflow-wrap: anywhere; }
+body.apda-reading #page #content :is(.apda-rulebook,.apda-board) {
+  color: var(--ink) !important;
+  font: inherit !important;
+  margin: 0 !important;
+}
+#main .apda-rulebook nav {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+}
+#main .apda-rulebook nav ul { padding: 0 !important; margin: 0 !important; list-style: none; }
+#main .apda-rulebook nav li { padding: 8px 0; border-top: 1px solid var(--line); margin: 0 !important; }
+#main .apda-rulebook nav a, #main .apda-rulebook h2 a { color: var(--blue) !important; text-decoration: none; }
+#main .apda-rulebook h2 { scroll-margin-top: 100px; color: var(--heading) !important; }
+#main .apda-rulebook .apda-jump {
+  position: sticky;
+  top: var(--wp-admin--admin-bar--height, 0px);
+  z-index: 5;
+  background: var(--apda-surface);
+  font-size: 15px;
+  border-block: 1px solid var(--line);
+  padding: 8px 0;
+}
+#main .apda-jump > * { display: block; padding: 4px 0; }
+#main .apda-jump > summary { color: var(--blue); cursor: pointer; display: list-item; }
+#main .apda-board > div:has(> div) {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px !important;
+  padding-block: 17px;
+  border-top: 1px solid var(--line);
+}
+#main .apda-board > div > div {
+  border: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+#main .apda-board > div > div > p:first-child {
+  font: 16px/1.4 "PT Sans", Arial, sans-serif !important;
+  color: var(--muted) !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+}
+#main .apda-board > div > div > p + p { color: var(--ink); }
+#main .apda-board p > span { opacity: 1 !important; }
+@media (max-width: 760px) {
+  #main .apda-board > div:has(> div) { grid-template-columns: 1fr; gap: 0 !important; border: 0; padding: 0; }
+  #main .apda-board > div > div {
+    display: grid;
+    grid-template-columns: 36% 1fr;
+    gap: 10px;
+    padding-block: 12px !important;
+    border-top: 1px solid var(--line) !important;
+  }
+  body.apda-reading #page #main .entry-content { font-size: 15px; }
+  body.apda-reading-contacts #page #content .wp-block-table td { padding: 8px 5px; font-size: 14px; }
+  body.apda-reading-post #page #main .apda-credits { font-size: 15px; gap: 4px 10px; }
+  .apda-credits span { width: 100%; }
+}
+#novice-resources {
+  width: min(92%, 843px);
+  margin: 30px auto 46px;
+  font: 16px/1.65 var(--apda-font);
+  color: var(--ink);
+  flex: 1;
+}
+#novice-resources :is(h1,h2) { color: var(--heading); font: 700 21px/1.3 var(--apda-font); margin: 0 0 9px; }
+#novice-resources h1 { font-size: clamp(27px, 3vw, 36px); margin-bottom: 21px; }
+#novice-resources a { color: var(--blue); }
+#novice-resources a:hover { text-decoration: underline; }
+#novice-resources :is(section,nav) { padding: 20px 0; border-top: 1px solid var(--line); }
+#novice-resources nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 26px; }
+#novice-resources nav a:first-child { margin-right: auto; }
+#novice-resources :is(p,dt,dd) { margin: 0; }
+#novice-resources dl { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 12px 0 0; }
+#novice-resources dt { font-weight: bold; }
+#novice-resources dd { padding-block: 4px; }
+@media (max-width: 560px) {
+  #novice-resources { font-size: 15px; margin-block: 20px; }
+  #novice-resources h2 { font-size: 19px; }
+  #novice-resources section { padding-block: 16px; }
+  #novice-resources dd { min-height: 40px; }
+  #novice-resources dl { line-height: 1.4; }
+}
+
+/* Newspaper archive. Keep its catalogue, pagination, print-source links,
+   native zoom dialog and history behavior in the archive plugin. */
+body.apda-has-press #page #main #apda-press {
+  --serif: var(--apda-font);
+  --gap: clamp(20px, 3vw, 36px);
+  --strong: var(--line);
+  --notice: var(--row);
+  padding-block: 23px 48px;
+  font-size: 16px;
+}
+body.apda-has-press #page #main #apda-press .ap-reader-top {
+  margin: 0 0 20px;
+  padding: 0 0 10px;
+  font-size: 15px;
+}
+body.apda-has-press #page #main #apda-press .ap-reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(275px, 1fr);
+  grid-template-rows: auto auto 1fr;
+  column-gap: var(--gap);
+  row-gap: 0;
+}
+body.apda-has-press #page #main #apda-press .ap-article-text { display: contents; }
+body.apda-has-press #page #main #apda-press .ap-article-text > * { grid-column: 2; }
+body.apda-has-press #page #main #apda-press .ap-article-text h1 {
+  grid-row: 1;
+  font-size: clamp(24px, 2.15vw, 30px);
+  line-height: 1.23;
+  margin: 0 0 8px;
+  letter-spacing: -.015em;
+}
+body.apda-has-press #page #main #apda-press .ap-article-text .ap-byline {
+  grid-row: 2;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+body.apda-has-press #page #main #apda-press .ap-byline :is(time,cite) { font-size: 16px; margin: 0; }
+body.apda-has-press #page #main #apda-press .ap-article-text > p { margin: 0 0 12px; }
+body.apda-has-press #page #main #apda-press .ap-stage {
+  grid-column: 1;
+  grid-row: 1 / span 20;
+  width: 100%;
+}
+body.apda-has-press #page #main #apda-press .ap-stage .ap-zoom { width: min(100%,var(--scan-width)); }
+body.apda-has-press #page #main #apda-press .ap-actions {
+  order: 1;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 16px;
+}
+body.apda-has-press #page #main #apda-press .ap-earned { margin-top: 15px; }
+body.apda-has-press #page #main #apda-press .ap-earned h2 { font-size: 19px; }
+body.apda-has-press #page #main #apda-press .ap-earned dl > div { padding: 9px; margin: 0; }
+body.apda-has-press #page #main #apda-press .ap-earned dl > div:nth-child(odd) { background: var(--row); }
+body.apda-has-press #page #main #apda-press .ap-views { gap: 0 14px; }
+@media(max-width: 800px) {
+  body.apda-has-press #page #main #apda-press { padding-block: 12px 28px; font-size: 15px; }
+  body.apda-has-press #page #main #apda-press .ap-reader-top { padding-bottom: 6px; margin-bottom: 16px; }
+  body.apda-has-press #page #main #apda-press .ap-reading { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  body.apda-has-press #page #main #apda-press .ap-article-text > * { grid-column: 1; }
+  body.apda-has-press #page #main #apda-press .ap-stage { grid-row: 3; margin: 0 0 15px; }
+  body.apda-has-press #page #main #apda-press .ap-controls { flex-wrap: wrap; }
+  body.apda-has-press #page #main #apda-press .ap-stepper { gap: 4px; font-size: 14px; }
+  body.apda-has-press #page #main #apda-press .ap-stage .ap-zoom img { max-height: 68vh; }
+}
+
+body.apda-reading #page #masthead .page-header .bloghash-breadcrumbs { display: none; }
+#main .apda-board > div > div > p + p > span { display: block; font-size: 15px; }
+#main .apda-board p a { color: var(--blue) !important; }
+body.apda-reading-post #page #content article:has(.apda-credits) .entry-header { margin: 0; padding: 0; }
