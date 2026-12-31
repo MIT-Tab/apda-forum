@@ -13,6 +13,8 @@ with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
         if not name:
             continue
         path = pathlib.PurePosixPath(name)
-        if path.parts[0] in allowed or name in {'asgaros-forum.php', 'uninstall.php', 'readme.txt', 'LICENSE'}:
+        # uninstall.php stays out of releases: WordPress runs it when the plugin is deleted in
+        # wp-admin, and it drops every forum table, option and upload.
+        if path.parts[0] in allowed or name in {'asgaros-forum.php', 'readme.txt', 'LICENSE'}:
             archive.write(root / name, 'asgaros-forum/' + name)
 print(output)

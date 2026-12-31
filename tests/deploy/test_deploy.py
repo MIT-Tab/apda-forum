@@ -376,3 +376,30 @@ class FastBootAssetTests(unittest.TestCase):
         self.assertIn('NoNewPrivileges=yes', unit)
         self.assertIn('ProtectSystem=strict', unit)
         self.assertIn('127.0.0.1:9093', unit)
+
+
+class UninstallPackagingTests(unittest.TestCase):
+    """FO-09: releases never carry the data-wiping uninstall routine."""
+
+    def test_deployer_rejects_an_archive_with_uninstall_php(self):
+        files = ArchiveTests().valid_files() + [('asgaros-forum/uninstall.php', '<?php // drops tables')]
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(ValueError):
+            server.extract_plugin(ArchiveTests().archive(files), Path(folder))
+
+    def test_release_zip_omits_uninstall_php(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / 'release.zip'
+            subprocess.run([sys.executable, str(ROOT / 'scripts/package-plugin.py'), str(archive)], check=True, capture_output=True)
+            with zipfile.ZipFile(archive) as bundle:
+                names = set(bundle.namelist())
+            self.assertIn('asgaros-forum/asgaros-forum.php', names)
+            self.assertNotIn('asgaros-forum/uninstall.php', names)
+            with tempfile.TemporaryDirectory() as target:
+                server.extract_plugin(archive, Path(target))
+
+    def test_repository_copy_needs_an_explicit_opt_in(self):
+        source = (ROOT / 'uninstall.php').read_text()
+        guard = source.index("APDA_FORUM_ALLOW_UNINSTALL !== true")
+        self.assertLess(guard, source.index('deleteData();'))

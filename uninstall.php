@@ -4,6 +4,13 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
     exit();
 }
 
+// APDA fork: WordPress runs this file when the plugin is deleted in wp-admin. It drops every
+// forum table, option, role and upload, so it does nothing unless wp-config.php opts in with
+// define('APDA_FORUM_ALLOW_UNINSTALL', true). Release ZIPs do not ship this file at all.
+if (!defined('APDA_FORUM_ALLOW_UNINSTALL') || APDA_FORUM_ALLOW_UNINSTALL !== true) {
+    return;
+}
+
 if (function_exists('is_multisite') && is_multisite()) {
     global $wpdb;
     $old_blog = $wpdb->blogid;

@@ -35,7 +35,11 @@ The `[forum]` page remains an ordinary WordPress page.
 `uninstall.php` explicitly drops all eight forum tables, deletes options, roles,
 subscriptions, categories/usergroups, and recursively deletes uploaded attachments.
 Deleting through the WordPress Plugins screen invokes this cleanup. Deactivation
-and replacement do not invoke it. Having a backup is essential even for an in-place update.
+and replacement do not invoke it. This fork's release ZIPs (and therefore every
+automatic deployment, which replaces the whole plugin directory) omit `uninstall.php`,
+and the repository copy does nothing unless `wp-config.php` defines
+`APDA_FORUM_ALLOW_UNINSTALL` as `true`. The official plugin's copy, still installed
+before the first fork deployment, has no such guard. Having a backup is essential even for an in-place update.
 
 The emoji feature changes schema 64 → 65: the reaction primary key expands from
 `(post_id, user_id)` to `(post_id, user_id, reaction)`. It preserves every existing
