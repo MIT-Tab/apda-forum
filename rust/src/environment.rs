@@ -29,6 +29,8 @@ pub struct RuntimeConfig {
     pub results_profile_token: Option<String>,
     pub results_profile_endpoint: String,
     pub csrf_secret: Vec<u8>,
+    /// Signed WordPress callback that sends Asgaros mail for Rust-created content.
+    pub notify_endpoint: Option<String>,
 }
 
 #[derive(Default)]
@@ -208,6 +210,13 @@ impl RuntimeConfig {
             .or_else(|| sso_secret.clone())
             .unwrap_or_else(|| b"apda-forum-local-dev-csrf-secret".to_vec());
 
+        // Default to the public site; `FORUM_NOTIFY_URL=off` disables the callback.
+        let notify_endpoint = match get("FORUM_NOTIFY_URL") {
+            Some(v) if v.trim().eq_ignore_ascii_case("off") => None,
+            Some(v) => Some(v.trim().to_owned()),
+            None => Some(format!("{site_url}/wp-json/asgaros-forum/v1/rust-notify")),
+        };
+
         Ok(Self {
             bind,
             database_url,
@@ -223,6 +232,7 @@ impl RuntimeConfig {
             results_profile_token,
             results_profile_endpoint,
             csrf_secret,
+            notify_endpoint,
         })
     }
 }

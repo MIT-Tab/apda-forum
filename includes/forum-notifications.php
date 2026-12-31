@@ -444,6 +444,164 @@ class AsgarosForumNotifications {
         $this->send_notifications($this->mailing_list, $notification_subject, $notification_message, $replacements);
     }
 
+    //======================================================================
+    // NOTIFICATIONS FOR CONTENT CREATED BY THE RUST FORUM SERVICE.
+    //======================================================================
+
+    // Option-name prefix of the one-row-per-notification claims that make the Rust callback idempotent.
+    const RUST_NOTIFY_CLAIM_PREFIX = '_asgarosforum_rust_notified_';
+    // Claims are only needed while the Rust service may still retry (minutes); keep them for 30 days.
+    const RUST_NOTIFY_CLAIM_TTL = 2592000;
+    // Accepted clock skew for signed callbacks, matching the Rust retry window.
+    const RUST_NOTIFY_MAX_SKEW = 300;
+
+    // The HMAC secret shared with the Rust service: an explicit constant, or the APDA SSO secret
+    // that already signs the PHP<->Rust logout revocation calls.
+    public static function rust_notify_secret() {
+        if (defined('APDA_FORUM_NOTIFY_SECRET') && is_string(APDA_FORUM_NOTIFY_SECRET) && strlen(APDA_FORUM_NOTIFY_SECRET) >= 32) {
+            return APDA_FORUM_NOTIFY_SECRET;
+        }
+        if (class_exists('ApdaUnifiedSso')) {
+            return (string) ApdaUnifiedSso::get_secret();
+        }
+        return '';
+    }
+
+    public static function rust_notify_signature($secret, $ts, $event, $id) {
+        return hash_hmac('sha256', 'notify|'.(int) $ts.'|'.$event.'|'.(int) $id, $secret);
+    }
+
+    public static function verify_rust_notify($event, $id, $ts, $sig, $now = null) {
+        $secret = self::rust_notify_secret();
+        if ($secret === '' || !is_string($sig) || $sig === '' || !in_array($event, array('topic', 'post', 'approve'), true)) {
+            return false;
+        }
+        if (!preg_match('/^\d+$/', (string) $id) || !preg_match('/^\d+$/', (string) $ts)) {
+            return false;
+        }
+        $now = ($now === null) ? time() : (int) $now;
+        if (abs($now - (int) $ts) > self::RUST_NOTIFY_MAX_SKEW) {
+            return false;
+        }
+        return hash_equals(self::rust_notify_signature($secret, $ts, $event, $id), $sig);
+    }
+
+    public static function rest_rust_notify_permission($request) {
+        $valid = self::verify_rust_notify(
+            (string) $request->get_param('event'),
+            (string) $request->get_param('id'),
+            (string) $request->get_param('ts'),
+            (string) $request->get_param('sig')
+        );
+        return $valid ? true : new WP_Error('asgarosforum_rust_notify_forbidden', 'Invalid signature.', array('status' => 403));
+    }
+
+    public function rest_rust_notify($request) {
+        // The Rust client may time out while mails are still going out; finish anyway.
+        ignore_user_abort(true);
+        $result = $this->handle_rust_notification((string) $request->get_param('event'), (int) $request->get_param('id'));
+        return rest_ensure_response(array('ok' => in_array($result, array('sent', 'duplicate'), true), 'result' => $result));
+    }
+
+    // Atomically records that a notification is being sent, so retries never mail twice.
+    // The unique option_name key makes the INSERT fail for every attempt but the first.
+    public function claim_rust_notification($key) {
+        global $wpdb;
+        $now      = time();
+        $suppress = $wpdb->suppress_errors(true);
+        $inserted = $wpdb->insert(
+            $wpdb->options,
+            array('option_name' => self::RUST_NOTIFY_CLAIM_PREFIX.$key, 'option_value' => (string) $now, 'autoload' => 'no'),
+            array('%s', '%s', '%s')
+        );
+        $wpdb->suppress_errors($suppress);
+        if ($inserted !== 1) {
+            return false;
+        }
+        $wpdb->query($wpdb->prepare(
+            "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND option_value < %d;",
+            $wpdb->esc_like(self::RUST_NOTIFY_CLAIM_PREFIX).'%',
+            $now - self::RUST_NOTIFY_CLAIM_TTL
+        ));
+        return true;
+    }
+
+    // Runs the notification code as the author, with the category access level the PHP
+    // request would have set, then restores the request state.
+    private function run_as_author($author_id, $forum, $callback) {
+        $previous_user  = get_current_user_id();
+        $previous_level = $this->asgarosforum->category_access_level;
+        wp_set_current_user((int) $author_id);
+        $this->asgarosforum->category_access_level = $forum ? get_term_meta((int) $forum->parent_id, 'category_access', true) : false;
+        $this->mailing_list     = array();
+        $this->mailing_list_set = array();
+        try {
+            call_user_func($callback);
+        } finally {
+            $this->mailing_list     = array();
+            $this->mailing_list_set = array();
+            $this->asgarosforum->category_access_level = $previous_level;
+            wp_set_current_user($previous_user);
+        }
+    }
+
+    // Sends the mails the PHP editor path sends after a topic/post insert or a topic approval.
+    // Returns sent, duplicate, unapproved, missing or invalid.
+    public function handle_rust_notification($event, $id) {
+        $id = absint($id);
+        if (!$id) {
+            return 'invalid';
+        }
+
+        if ($event === 'post') {
+            $post  = $this->asgarosforum->content->get_post($id);
+            $topic = $post ? $this->asgarosforum->content->get_topic((int) $post->parent_id) : null;
+            if (!$post || !$topic) {
+                return 'missing';
+            }
+            if (!$this->claim_rust_notification('post_'.$id)) {
+                return 'duplicate';
+            }
+            $this->run_as_author($post->author_id, $this->asgarosforum->content->get_forum((int) $topic->parent_id), function () use ($id) {
+                $receivers = $this->asgarosforum->mentioning->mention_users($id);
+                $this->notify_about_new_post($id, $receivers);
+            });
+            return 'sent';
+        }
+
+        if ($event === 'topic' || $event === 'approve') {
+            $topic = $this->asgarosforum->content->get_topic($id);
+            $post  = $topic ? $this->asgarosforum->content->get_first_post($id) : null;
+            if (!$topic || !$post) {
+                return 'missing';
+            }
+            $forum = $this->asgarosforum->content->get_forum((int) $topic->parent_id);
+            if ((string) $topic->approved === '1') {
+                // A new approved topic and a later approval share one claim, as PHP mails once.
+                if (!$this->claim_rust_notification('topic_'.$id)) {
+                    return 'duplicate';
+                }
+                $this->run_as_author($post->author_id, $forum, function () use ($id, $post) {
+                    $receivers = $this->asgarosforum->mentioning->mention_users($post->id);
+                    $this->notify_about_new_topic($id, $receivers);
+                });
+                return 'sent';
+            }
+            if ($event === 'approve') {
+                return 'unapproved';
+            }
+            if (!$this->claim_rust_notification('unapproved_'.$id)) {
+                return 'duplicate';
+            }
+            $this->run_as_author($post->author_id, $forum, function () use ($id) {
+                $this->asgarosforum->approval->notify_about_new_unapproved_topic($id);
+            });
+            return 'sent';
+        }
+
+        return 'invalid';
+    }
+
     private $mailing_list_set = array();
 
     // Adds a mail to a mailing list. Ensures that this mail is not already included.

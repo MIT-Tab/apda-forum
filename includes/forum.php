@@ -310,6 +310,19 @@ class AsgarosForum {
                 'permission_callback' => '__return_true',
             )
         );
+        // Signed callback from the Rust forum service (see rust/src/notify.rs): runs the
+        // same subscription, mention and approval-queue mail as the PHP editor path.
+        register_rest_route(
+            'asgaros-forum/v1',
+            '/rust-notify',
+            array(
+                'methods'             => 'POST',
+                'callback'            => function ($request) {
+                    return $this->notifications->rest_rust_notify($request);
+                },
+                'permission_callback' => array('AsgarosForumNotifications', 'rest_rust_notify_permission'),
+            )
+        );
     }
 
     public function is_speculative_request() {
