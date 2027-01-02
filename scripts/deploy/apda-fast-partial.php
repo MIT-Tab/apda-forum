@@ -37,6 +37,7 @@ if (!function_exists('apda_fast_partial_normalize_uri')) {
     }
 }
 
+// The maintenance marker path is MAINTENANCE_MARKER in scripts/deploy/server.py; tests/deploy keep them equal.
 if (!function_exists('apda_fast_partial_try_serve')) {
     /**
      * Attempt to serve a cached JSON partial directly from Redis.

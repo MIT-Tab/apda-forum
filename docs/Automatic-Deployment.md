@@ -75,23 +75,48 @@ protect master and review changes as production code.
    Hash forum upload contents too. Replace only the staging plugin, migrate, and compare historical state and upload contents exactly.
    Exercise independent reaction add/remove in the clone using an existing administrator identity, then verify history again; no account is created and no password is requested or displayed.
    Load the fork alongside the site's other active plugins.
-4. Enable the MU maintenance guard; pause cron and stop/drain Apache. Export a
+4. Enable the MU maintenance guard; pause cron, stop the Rust forum service
+   (`forum-rust`, which Apache proxies `/forum` to and which never sees the MU
+   guard), and stop/drain Apache. Export a
    fresh database backup, archive forum uploads, and retain the previous plugin.
    No native forum table, settings, users, shortcode page, or uploads are replaced
    with staging data. Never invoke plugin uninstall/delete.
 5. Stage the candidate beside the live plugin and rename directories on the same
    filesystem while requests are stopped. Run the migration, compare all protected
    historical data, check plugin bootstrap, and flush the object cache.
-6. Start Apache while external requests remain blocked. Loopback checks verify
-   the existing forum/login behavior. Only after all checks pass remove the guard
-   and restart cron. Record the commit, schema, timestamp, and backup location. The MU guard appends the deployed commit to plugin asset versions so browser CSS/JS caches refresh on code-only updates.
+6. Start Apache while external requests remain blocked; `/forum` stays down
+   because the Rust service is still stopped, so nothing writes to the forum
+   tables between the protected-history snapshots. A loopback request for the
+   WordPress home page (`health_url`, default `https://<host>/`, no redirects
+   followed) must render with the newly deployed plugin's assets. A PHP fatal error
+   or a login redirect fails the check. Only after all checks pass remove the guard,
+   start the Rust service and restart cron. Record the commit, schema, timestamp, and backup location. The MU guard appends the deployed commit to plugin asset versions so browser CSS/JS caches refresh on code-only updates.
 
 The MU guard also blocks WordPress automatic updates for asgaros-forum, and deployment clears stale official-plugin update metadata. The fork retains its Update URI header.
 
 The current forum requires login. Health checks preserve that access restriction;
 no public test endpoint, shared WordPress password, or production test account is
-created. The root guard allows loopback health checks on this direct-Apache host;
-review that assumption before introducing a local reverse proxy.
+created. The root guard allows loopback health checks. Apache's local reverse proxy
+to the Rust service bypasses the guard, which is why the deployer stops that service
+for the whole maintenance window.
+
+The maintenance marker is `/var/lib/apda-forum-deploy/maintenance` and the asset
+version file is `/var/lib/apda-forum-deploy/asset-version`. `production-guard.php`,
+`apda-fast-site.php` and `apda-fast-partial.php` read these paths before WordPress
+loads, so `server.py` defines them once (`STATE_DIR`) and refuses a config whose
+`state` points anywhere else. The deployment tests check that the PHP files use the
+same paths.
+
+## Rust forum releases
+
+`deploy/prepare-rust-release.sh` verifies and unpacks a release tarball
+(`apda-forum`, `revision`, and optionally `forum-rust.service`).
+`deploy/activate-rust-release.sh` installs that release's own unit file (never one
+from a checkout), switches `/var/lib/forum-rust/current`, restarts the service and
+waits up to 30 seconds for `http://127.0.0.1:9093/forum/healthz` to report
+`"status":"ok"`. If the release never becomes healthy, the script restores the
+previous unit and release, restarts the service and exits non-zero. Ship
+`deploy/forum-rust.service` as `forum-rust.service` in the tarball to change the unit.
 
 ## Failure and recovery
 
@@ -99,9 +124,29 @@ Before maintenance, a failed rehearsal leaves production unchanged. During the
 cutover, failures restore the previous plugin, database, and changed forum uploads while writes are still
 blocked. Failed rollback verification keeps maintenance enabled and Apache down
 for operator recovery. After writes reopen, the helper never automatically
-restores an older database. It retains the initial successful migration backup
-indefinitely plus the latest three successful deployments. Failed recovery data
-is retained. At least 4 GiB free space is required before starting another run.
+restores an older database. At least 4 GiB free space is required before starting
+another run.
+
+### Backups and retention
+
+Each run gets `backups/<UTC stamp>-<commit>/`, created only after the upload's
+digest, archive layout and schema approval have passed, so refused uploads leave
+nothing behind. After every rehearsal or deployment, passed or failed, the helper
+prunes other runs' folders:
+
+- **Successful deployments** (`committed.json`): keep the initial migration backup
+  and the latest three.
+- **Failed deployments that restored production** (`recovered.json`, written once the
+  database, plugin and uploads are verified as restored): keep the newest one.
+- **Runs without a production dump** (passed or failed rehearsals, candidates refused
+  by `php -l`): keep the newest five for their logs.
+- **Failed recovery** (no `recovered.json`, maintenance left on), and folders from
+  deployer versions before this rule: never pruned automatically. Delete them by hand
+  once the incident is closed.
+
+A rehearsal's `staging-source.sql` (a full production dump) is deleted as soon as
+the rehearsal ends, and the staging MySQL database is dropped, whether it passed or
+failed.
 
 Private SQL, upload archives, and plugin/subprocess logs remain under
 `/var/lib/apda-forum-deploy/backups/`, outside the web root. They are not uploaded

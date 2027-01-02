@@ -21,10 +21,25 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import zipfile
 
 CONFIG = Path('/etc/apda-forum-deploy.json')
 HELPERS = Path('/opt/apda-forum-deploy')
+# The one deployment state directory. production-guard.php, apda-fast-site.php,
+# apda-fast-partial.php and install-server read these exact paths before WordPress (or
+# this script's config) is available, so the config may not move them elsewhere.
+STATE_DIR = Path('/var/lib/apda-forum-deploy')
+MAINTENANCE_MARKER = STATE_DIR / 'maintenance'
+ASSET_VERSION_FILE = STATE_DIR / 'asset-version'
+# Apache proxies /forum to this service; it writes the forum tables directly.
+RUST_SERVICE = 'forum-rust'
+# Health marker: any page WordPress renders with the forum plugin loaded links its assets.
+PLUGIN_ASSET_MARKER = b'/wp-content/plugins/asgaros-forum/'
+# Retention (docs/Automatic-Deployment.md, "Backups and retention").
+KEEP_RECENT_COMMITTED = 3
+KEEP_RECOVERED_FAILURES = 1
+KEEP_REHEARSAL_LOGS = 5
 ALLOWED_DIRS = {'admin', 'includes', 'integrations', 'js', 'languages', 'libs', 'skin', 'widgets'}
 ALLOWED_FILES = {'asgaros-forum.php', 'uninstall.php', 'readme.txt', 'LICENSE'}
 MAX_ZIP = 32 * 1024 * 1024
@@ -85,6 +100,12 @@ def extract_plugin(archive, destination):
     return int(match[1])
 
 
+def validate_config(config):
+    if Path(config.get('state', STATE_DIR)) != STATE_DIR:
+        raise RuntimeError('config "state" must be '+str(STATE_DIR)+': the PHP maintenance guard reads that path')
+    return STATE_DIR
+
+
 def upstream_version(value):
     match = re.match(r'^(\d+)\.(\d+)(?:\.(\d+))?', value)
     if not match:
@@ -125,7 +146,7 @@ class Deployment:
     def __init__(self, config, commit):
         self.config = config
         self.site = Path(config['site'])
-        self.state = Path(config['state'])
+        self.state = validate_config(config)
         self.commit = commit
         self.plugin = self.site / 'wp-content/plugins/asgaros-forum'
         if self.site.resolve() != self.site or self.plugin.parent.resolve() != self.plugin.parent or self.plugin.is_symlink():
@@ -139,7 +160,7 @@ class Deployment:
             raise RuntimeError('Less than 4 GiB free: refusing to risk backup exhaustion')
         self.release.mkdir(parents=True, mode=0o700)
         self.log = (self.release / 'private.log').open('ab', buffering=0)
-        self.maintenance = self.state / 'maintenance'
+        self.maintenance = self.state / MAINTENANCE_MARKER.name
 
     def run(self, args, *, stdin=None, stdout=None, env=None, timeout=900):
         # On failure, private logs may contain plugin output; never echo them to CI.
@@ -215,8 +236,8 @@ class Deployment:
             raise RuntimeError('Live table prefix does not match the deployment configuration')
         dump = self.release / 'staging-source.sql'
         self.dump(dump)
-        self.stage_start()
         try:
+            self.stage_start()
             if self.stage_wp.is_symlink():
                 self.stage_wp.unlink()
             elif self.stage_wp.exists():
@@ -265,20 +286,33 @@ class Deployment:
             compare_history(before, self.snapshot(self.stage_wp, 'smoke'), schema)
             (self.release / 'staging-verified.json').write_text(json.dumps(after, indent=2))
         finally:
+            # The staging copy and its source dump are full production data; drop both once
+            # the rehearsal has finished, whether it passed or failed.
+            with contextlib.suppress(RuntimeError):
+                self.run(['/usr/bin/mysql', '--no-defaults', '--socket='+str(self.socket), '-u', 'root',
+                          '-e', 'DROP DATABASE IF EXISTS wordpress;'])
             self.stage_stop()
+            dump.unlink(missing_ok=True)
 
     def service(self, operation, name):
         self.run(['/usr/bin/systemctl', operation, name], timeout=180)
 
     def health(self):
-        # The forum already requires login. Preserve that redirect; don't bypass it.
+        # Apache sends /forum to the Rust service, so check a page WordPress renders with the
+        # newly deployed plugin: the public home page (no redirects followed, so the check
+        # cannot end on a login form or a page Rust answers). A PHP fatal error fails --fail.
+        url = self.config.get('health_url') or 'https://'+self.config['host']+'/'
+        path = urllib.parse.urlsplit(url).path or '/'
+        if path == '/forum' or path.startswith('/forum/'):
+            raise RuntimeError('health_url must be a WordPress page, not the Rust /forum')
         with tempfile.TemporaryFile() as result:
-            self.run(['/usr/bin/curl', '--fail', '--silent', '--show-error', '--location', '--max-time', '30',
-                      '--resolve', self.config['host']+':443:127.0.0.1', self.config['url']], stdout=result, timeout=45)
+            self.run(['/usr/bin/curl', '--fail', '--silent', '--show-error', '--max-time', '30',
+                      '--resolve', self.config['host']+':443:127.0.0.1', url], stdout=result, timeout=45)
             result.seek(0)
             body = result.read()
-        if b'wp-submit' not in body and b'id="af-wrapper"' not in body:
-            raise RuntimeError('Forum/login health check failed')
+        # Rust pages link the plugin's CSS too, but only they load /forum/assets/.
+        if PLUGIN_ASSET_MARKER not in body or b'/forum/assets/forum.css' in body:
+            raise RuntimeError('WordPress/forum plugin health check failed')
 
     def deploy(self, candidate, schema):
         # No destructive cleanup/uninstall is used, including on rollback.
@@ -288,18 +322,26 @@ class Deployment:
             raise RuntimeError('An unfinished plugin replacement requires operator recovery')
         old = self.release / 'previous-plugin'
         dump = self.release / 'database.sql'
-        asset_path = self.state / 'asset-version'
+        asset_path = self.state / ASSET_VERSION_FILE.name
         old_asset = asset_path.read_bytes() if asset_path.exists() else None
         committed = False
         swapped = False
         stopped = False
+        rust_stopped = False
         cron_active = subprocess.run(['systemctl', 'is-active', '--quiet', 'cron']).returncode == 0
+        # The maintenance guard is a WordPress MU plugin; requests Apache proxies to Rust never
+        # see it. Keep the Rust service down for the whole window so it cannot write (topic
+        # views, read markers, posts) between the snapshots or lose posts to a rollback.
+        rust_active = subprocess.run(['systemctl', 'is-active', '--quiet', RUST_SERVICE]).returncode == 0
         if self.maintenance.exists() or (self.site / '.maintenance').exists():
             raise RuntimeError('A maintenance marker already exists; operator review required')
         self.maintenance.touch(mode=0o644)
         try:
             if cron_active:
                 self.service('stop', 'cron')
+            if rust_active:
+                self.service('stop', RUST_SERVICE)
+                rust_stopped = True
             self.service('stop', 'apache2')
             stopped = True
             before = self.snapshot(self.site)
@@ -354,6 +396,9 @@ class Deployment:
             finally:
                 signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
             shutil.rmtree(previous)
+            if rust_stopped:
+                self.service('start', RUST_SERVICE)
+                rust_stopped = False
             if cron_active:
                 self.service('start', 'cron')
             self.prune_backups()
@@ -387,22 +432,43 @@ class Deployment:
             # If recovery fails above, don't reopen writes or hide the failed state.
             if not committed:
                 self.maintenance.unlink(missing_ok=True)
+                # Production is back to its pre-deployment state: this backup is no longer
+                # recovery data (see prune_backups).
+                (self.release / 'recovered.json').write_text(json.dumps({'commit': self.commit, 'swapped': swapped}))
             if stopped:
                 self.service('start', 'apache2')
+            if rust_stopped:
+                self.service('start', RUST_SERVICE)
             if cron_active:
                 self.service('start', 'cron')
             raise
 
     def prune_backups(self):
-        backups = sorted((self.state / 'backups').iterdir())
-        successful = [folder for folder in backups if (folder / 'committed.json').exists()]
-        # Preserve the initial migration backup indefinitely and the last three releases.
-        keep = set(successful[:1] + successful[-3:])
-        for folder in backups:
-            if folder not in keep and folder != self.release and folder.is_dir():
-                # Only prune known complete rehearsals/successes; failed recovery data stays.
-                if (folder / 'committed.json').exists() or ((folder / 'staging-verified.json').exists() and not (folder / 'database.sql').exists()):
-                    shutil.rmtree(folder)
+        """Apply the retention rule in docs/Automatic-Deployment.md ("Backups and retention").
+
+        - Committed deployments: keep the first (initial migration) and the last three.
+        - Failed deployments that restored production (recovered.json): keep the newest one.
+        - Folders without a production dump (passed or failed rehearsals, refused
+          candidates): keep the newest five for their logs, without staging-source.sql.
+        - Anything else (a failed recovery, or a folder from an older deployer without
+          markers) is recovery data and is never pruned automatically.
+        """
+        root = self.state / 'backups'
+        if not root.is_dir():
+            return
+        backups = sorted(folder for folder in root.iterdir()
+                         if folder.is_dir() and not folder.is_symlink() and folder != self.release)
+        committed = [folder for folder in backups if (folder / 'committed.json').exists()]
+        recovered = [folder for folder in backups if folder not in committed and (folder / 'recovered.json').exists()]
+        no_dump = [folder for folder in backups if folder not in committed and folder not in recovered
+                   and not (folder / 'database.sql').exists() and not (folder / 'previous-plugin').exists()]
+        keep = set(committed[:1] + committed[-KEEP_RECENT_COMMITTED:] + recovered[-KEEP_RECOVERED_FAILURES:]
+                   + no_dump[-KEEP_REHEARSAL_LOGS:])
+        for folder in committed + recovered + no_dump:
+            if folder not in keep:
+                shutil.rmtree(folder)
+            elif folder in no_dump:
+                (folder / 'staging-source.sql').unlink(missing_ok=True)
 
 
 def main():
@@ -410,7 +476,7 @@ def main():
         raise RuntimeError('This fixed deployment command must run as root')
     args = parse_command(os.environ.get('SSH_ORIGINAL_COMMAND', ''))
     config = json.loads(CONFIG.read_text())
-    state = Path(config['state'])
+    state = validate_config(config)
     state.mkdir(exist_ok=True, mode=0o711)
     with (state / 'deploy.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -420,7 +486,6 @@ def main():
         operation, commit, digest = args
         if not config.get('enabled') and operation == 'deploy':
             raise RuntimeError('Production deployment is not enabled')
-        deployment = Deployment(config, commit)
         with tempfile.TemporaryDirectory(prefix='candidate-', dir=state) as directory:
             archive = Path(directory) / 'plugin.zip'
             signal.alarm(120)
@@ -433,6 +498,7 @@ def main():
                     output.write(chunk)
                     remaining -= len(chunk)
             signal.alarm(0)
+            # Refuse bad uploads before a backup folder exists for them.
             if archive.stat().st_size > MAX_ZIP or hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
                 raise ValueError('Artifact size/digest validation failed')
             candidate = Path(directory) / 'plugin'
@@ -440,12 +506,18 @@ def main():
             schema = extract_plugin(archive, candidate)
             if schema != config['approved_schema']:
                 raise RuntimeError('Schema changes require an explicit server-side approval')
-            for php in candidate.rglob('*.php'):
-                deployment.run(['/usr/bin/php', '-l', str(php)])
-            deployment.rehearse(candidate, schema)
-            result = {'commit': commit, 'rehearsal': 'passed', 'backup': str(deployment.release)}
-            if operation == 'deploy':
-                result = deployment.deploy(candidate, schema)
+            deployment = Deployment(config, commit)
+            try:
+                for php in candidate.rglob('*.php'):
+                    deployment.run(['/usr/bin/php', '-l', str(php)])
+                deployment.rehearse(candidate, schema)
+                result = {'commit': commit, 'rehearsal': 'passed', 'backup': str(deployment.release)}
+                if operation == 'deploy':
+                    result = deployment.deploy(candidate, schema)
+            finally:
+                # Rehearsals and failures are pruned too (never the current run's folder).
+                with contextlib.suppress(OSError):
+                    deployment.prune_backups()
             print(json.dumps(result))
 
 

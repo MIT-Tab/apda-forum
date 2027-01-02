@@ -20,18 +20,13 @@ impl Activation {
             sandbox: tempfile::tempdir().unwrap(),
         };
         let release = format!("forum-rust/releases/{REVISION}");
-        for dir in [
-            "bin",
-            "checkout/deploy",
-            "etc/systemd/system",
-            "forum-rust/prepared",
-            &release,
-        ] {
+        for dir in ["bin", "etc/systemd/system", "forum-rust/prepared", &release] {
             fs::create_dir_all(act.path(dir)).unwrap();
         }
         act.write("forum-rust/prepared/revision", REVISION);
         act.write(&format!("{release}/revision"), REVISION);
-        act.write("checkout/deploy/forum-rust.service", "service unit\n");
+        act.write(&format!("{release}/forum-rust.service"), "release unit\n");
+        act.write("etc/systemd/system/forum-rust.service", "old unit\n");
         symlink("releases/previous", act.path("forum-rust/current")).unwrap();
 
         act.executable(
@@ -43,10 +38,17 @@ if [[ $1 = restart ]]; then readlink forum-rust/current >> events; fi
 if [[ $1 = is-active ]]; then exit "$FIXTURE_HEALTH_EXIT"; fi
 "#,
         );
+        // `/forum/healthz` answers only while the fixture is healthy.
+        act.executable(
+            "bin/curl",
+            r#"#!/bin/bash
+if [[ $FIXTURE_HEALTH_EXIT = 0 ]]; then printf '{"status":"ok"}'; else exit 7; fi
+"#,
+        );
+        act.executable("bin/sleep", "#!/bin/bash\nexit 0\n");
 
         let script = include_str!("../../deploy/activate-rust-release.sh")
             .replace("/var/lib/forum-rust", "./forum-rust")
-            .replace("/opt/apda-forum-rust", "./checkout")
             .replace("/etc/systemd/system/", "./etc/systemd/system/");
         act.write("activate.sh", &script);
         act
@@ -74,6 +76,7 @@ if [[ $1 = is-active ]]; then exit "$FIXTURE_HEALTH_EXIT"; fi
                 format!("{}:/usr/bin:/bin", self.path("bin").display()),
             )
             .env("FIXTURE_HEALTH_EXIT", health_exit)
+            .env("FORUM_RUST_HEALTH_ATTEMPTS", "2")
             .output()
             .unwrap()
     }
@@ -92,6 +95,10 @@ fn activate_switches_symlink_and_rolls_back_on_failed_health_check() {
         fs::read_link(ok.path("forum-rust/current")).unwrap(),
         PathBuf::from(format!("releases/{REVISION}"))
     );
+    assert_eq!(
+        fs::read_to_string(ok.path("etc/systemd/system/forum-rust.service")).unwrap(),
+        "release unit\n"
+    );
 
     let fail = Activation::new();
     let out = fail.run("1");
@@ -99,5 +106,9 @@ fn activate_switches_symlink_and_rolls_back_on_failed_health_check() {
     assert_eq!(
         fs::read_link(fail.path("forum-rust/current")).unwrap(),
         PathBuf::from("releases/previous")
+    );
+    assert_eq!(
+        fs::read_to_string(fail.path("etc/systemd/system/forum-rust.service")).unwrap(),
+        "old unit\n"
     );
 }
